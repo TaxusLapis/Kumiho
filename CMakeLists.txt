@@ -19,7 +19,8 @@ if(MSVC)
 endif()
 
 set(KUMIHO_DEFINITIONS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
-set(KUMIHO_SOURCES Source/PluginPool.cpp Source/PoolView.cpp)
+set(KUMIHO_SOURCES Source/PluginPool.cpp Source/PoolView.cpp Source/Chain.cpp
+    Source/PluginProcessor.cpp Source/PluginEditor.cpp)
 
 # Hilfsprozess: öffnet genau eine VST3-Datei. Stürzt sie ab, trifft es nur ihn.
 juce_add_console_app(KumihoScanner PRODUCT_NAME "KumihoScanner")
@@ -41,7 +42,7 @@ juce_add_plugin(Kumiho
     NEEDS_MIDI_OUTPUT FALSE
     VST3_CATEGORIES Fx
     COPY_PLUGIN_AFTER_BUILD FALSE)
-target_sources(Kumiho PRIVATE Source/PluginProcessor.cpp ${KUMIHO_SOURCES})
+target_sources(Kumiho PRIVATE ${KUMIHO_SOURCES})
 target_compile_definitions(Kumiho PUBLIC ${KUMIHO_DEFINITIONS})
 target_link_libraries(Kumiho
     PRIVATE juce::juce_audio_utils
@@ -77,7 +78,7 @@ target_link_libraries(TestFx PRIVATE juce::juce_audio_processors juce::juce_reco
 
 juce_add_console_app(KumihoTests PRODUCT_NAME "KumihoTests")
 target_sources(KumihoTests PRIVATE Tests/KumihoTests.cpp ${KUMIHO_SOURCES})
-target_compile_definitions(KumihoTests PRIVATE ${KUMIHO_DEFINITIONS} TEST_PLUGIN_DIR="${TEST_PLUGINS}")
+target_compile_definitions(KumihoTests PRIVATE ${KUMIHO_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=1 TEST_PLUGIN_DIR="${TEST_PLUGINS}")
 target_link_libraries(KumihoTests
     PRIVATE juce::juce_audio_utils
             juce::juce_recommended_config_flags

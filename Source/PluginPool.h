@@ -11,7 +11,7 @@ class PluginPool final : public juce::ChangeBroadcaster,
                          private juce::Thread
 {
 public:
-    struct Blocked { juce::String file, reason; };
+    struct Blocked { juce::String name, reason; };
     struct Progress { int done = 0, total = 0; juce::String current; };
 
     PluginPool();   // übliche VST3-Ordner, gespeichert unter %APPDATA%\Kumiho
@@ -30,6 +30,25 @@ public:
     bool isOn (const juce::PluginDescription&) const;
     void setOn (const std::vector<juce::PluginDescription>&, bool shouldBeOn);
 
+    // Sperrt einen einzelnen Effekt, der sich nicht laden ließ. „Gesperrte erneut prüfen“ hebt das auf.
+    void block (const juce::PluginDescription&, const juce::String& reason);
+    bool isBlocked (const juce::PluginDescription&) const;
+
+    // Wo der Effekt jetzt liegt, falls er seit dem Speichern umgezogen ist; sonst die Beschreibung selbst.
+    juce::PluginDescription locate (const juce::PluginDescription&) const;
+
+    // Merkzettel auf der Platte, solange ein Effekt lädt. Stürzt die DAW dabei ab, bleibt er liegen,
+    // und der nächste Start sperrt den Effekt.
+    class LoadingMark
+    {
+    public:
+        LoadingMark (const PluginPool&, const juce::PluginDescription&);
+        ~LoadingMark() { file.deleteFile(); }
+    private:
+        const juce::File file;
+        JUCE_DECLARE_NON_COPYABLE (LoadingMark)
+    };
+
 private:
     struct Entry
     {
@@ -41,6 +60,7 @@ private:
     void run() override;
     Entry scanFile (const juce::String& path);
     void load();
+    void blockCrashedPlugins();
     void save() const;
 
     const juce::File storage, scanner;
@@ -51,5 +71,6 @@ private:
     juce::CriticalSection lock;   // schützt alles darunter
     std::map<juce::String, Entry> files;
     std::set<juce::String> off;   // abgewählte Effekte; alles andere ist an
+    std::map<juce::String, Blocked> blockedEffects;   // einzelne Effekte, nach ihrer Kennung
     Progress state;
 };

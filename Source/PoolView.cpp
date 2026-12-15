@@ -1,11 +1,7 @@
 #include "PoolView.h"
+#include "Look.h"
 
-namespace
-{
-    const juce::Colour background { 0xff1d1a1c }, panel { 0xff2a2528 }, text { 0xfff1e8e2 }, faint { 0xffa99c98 }, fox { 0xffe8743b };
-    juce::String utf8 (const char* s) { return juce::String::fromUTF8 (s); }
-    juce::Font font (float height, bool bold = false) { return juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain); }
-}
+using namespace look;
 
 PoolView::PoolView (PluginPool& p) : pool (p)
 {
@@ -23,10 +19,7 @@ PoolView::PoolView (PluginPool& p) : pool (p)
 
     for (auto* b : { &scanButton, &retryButton, &effectsTab, &blockedTab, &allOn, &allOff })
     {
-        b->setColour (juce::TextButton::buttonColourId, panel);
-        b->setColour (juce::TextButton::buttonOnColourId, fox);
-        b->setColour (juce::TextButton::textColourOffId, text);
-        b->setColour (juce::TextButton::textColourOnId, background);
+        style (*b);
         addAndMakeVisible (b);
     }
     effectsTab.setConnectedEdges (juce::Button::ConnectedOnRight);
@@ -92,7 +85,7 @@ void PoolView::refresh()
     else if (scanning)              status = utf8 ("Prüfe ") + juce::String (p.done + 1) + " von " + juce::String (p.total) + ": " + p.current;
     else if (all.empty())           status = utf8 ("Noch keine Effekte. Starte mit „Effekte scannen“.");
     else if (blockedTab.getToggleState())
-        status = utf8 (blocked.empty() ? "Keine Datei ist gesperrt." : "Diese Dateien ließen sich nicht sicher öffnen und werden nie gewürfelt.");
+        status = utf8 (blocked.empty() ? "Nichts ist gesperrt." : "Ließen sich nicht sicher öffnen und werden nie gewürfelt.");
     else                            status = utf8 ("Angehakte Effekte dürfen gewürfelt werden.");
 
     list.updateContent();
@@ -117,7 +110,7 @@ juce::String PoolView::getNameForRow (int row)
     if (! juce::isPositiveAndBelow (row, getNumRows()))
         return {};
     if (blockedTab.getToggleState())
-        return juce::File (blocked[(size_t) row].file).getFileName() + ": " + blocked[(size_t) row].reason;
+        return blocked[(size_t) row].name + ": " + blocked[(size_t) row].reason;
     const auto& d = shown[(size_t) row];
     return d.name + (pool.isOn (d) ? ", an" : ", aus");
 }
@@ -139,7 +132,7 @@ void PoolView::paintListBoxItem (int row, juce::Graphics& g, int width, int heig
         g.setColour (fox);
         g.drawText (b.reason, area.removeFromRight (170), juce::Justification::centredRight);
         g.setColour (text);
-        g.drawText (juce::File (b.file).getFileNameWithoutExtension(), area, juce::Justification::centredLeft);
+        g.drawText (b.name, area, juce::Justification::centredLeft);
         return;
     }
 
@@ -161,20 +154,16 @@ void PoolView::paintListBoxItem (int row, juce::Graphics& g, int width, int heig
 void PoolView::paint (juce::Graphics& g)
 {
     g.fillAll (background);
-    auto top = getLocalBounds().reduced (16).removeFromTop (44);
-    g.setColour (text);
-    g.setFont (font (20.0f, true));
-    g.drawText ("Kumiho", top.removeFromTop (24), juce::Justification::centredLeft);
     g.setColour (faint);
     g.setFont (font (14.0f));
-    g.drawText (status, top.withTrimmedRight (170), juce::Justification::centredLeft);
+    g.drawText (status, getLocalBounds().reduced (16, 8).removeFromTop (32).withTrimmedRight (170), juce::Justification::centredLeft);
 }
 
 void PoolView::resized()
 {
-    auto area = getLocalBounds().reduced (16);
-    scanButton.setBounds (area.removeFromTop (44).removeFromRight (160).withSizeKeepingCentre (160, 32));
-    area.removeFromTop (12);
+    auto area = getLocalBounds().reduced (16, 8);
+    scanButton.setBounds (area.removeFromTop (32).removeFromRight (160));
+    area.removeFromTop (8);
 
     auto tabs = area.removeFromTop (28);
     effectsTab.setBounds (tabs.removeFromLeft (190));
