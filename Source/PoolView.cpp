@@ -18,26 +18,19 @@ PoolView::PoolView (PluginPool& p) : pool (p)
     blockedTab.onClick  = [this] { showBlocked (true); };
 
     for (auto* b : { &scanButton, &retryButton, &effectsTab, &blockedTab, &allOn, &allOff })
-    {
-        style (*b);
         addAndMakeVisible (b);
-    }
     effectsTab.setConnectedEdges (juce::Button::ConnectedOnRight);
     blockedTab.setConnectedEdges (juce::Button::ConnectedOnLeft);
 
     search.setTextToShowWhenEmpty ("Suchen (Name oder Hersteller)", faint);
-    search.setColour (juce::TextEditor::backgroundColourId, panel);
-    search.setColour (juce::TextEditor::outlineColourId, panel);
-    search.setColour (juce::TextEditor::focusedOutlineColourId, fox);
-    search.setColour (juce::TextEditor::textColourId, text);
     search.setFont (font (15.0f));
+    search.setJustification (juce::Justification::centredLeft);
     search.setTitle ("Suchen");
     search.onTextChange = [this] { refresh(); };
     addAndMakeVisible (search);
 
     list.setRowHeight (26);
-    list.setColour (juce::ListBox::backgroundColourId, panel);
-    list.getVerticalScrollBar().setColour (juce::ScrollBar::thumbColourId, fox);
+    list.setTitle ("Liste");
     addAndMakeVisible (list);
 
     pool.addChangeListener (this);
@@ -79,6 +72,8 @@ void PoolView::refresh()
     const auto p = pool.progress();
     const auto scanning = p.current.isNotEmpty();
     scanButton.setEnabled (! scanning);
+    scanButton.setColour (juce::TextButton::buttonColourId, all.empty() ? fox : panel);   // der nächste Schritt beim ersten Start
+    scanButton.setColour (juce::TextButton::textColourOffId, all.empty() ? background : text);
     retryButton.setEnabled (! scanning && ! blocked.empty());
 
     if (pool.error().isNotEmpty())  status = pool.error();

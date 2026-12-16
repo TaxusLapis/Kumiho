@@ -56,6 +56,7 @@ private:
 public:
     PluginPool& pool;
     juce::AudioProcessorValueTreeState apvts;
+    std::atomic<int> editorWidth { 860 }, editorHeight { 540 };   // Fenstergröße, im Projekt gespeichert
 
 private:
     static BusesProperties stereoBuses();

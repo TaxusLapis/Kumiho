@@ -2,6 +2,7 @@
 
 #include "PluginProcessor.h"
 #include "PoolView.h"
+#include "Look.h"
 
 // Ein Platz in der Kettenleiste. Klick öffnet das Fenster des Effekts.
 class SlotButton final : public juce::Button
@@ -9,13 +10,13 @@ class SlotButton final : public juce::Button
 public:
     explicit SlotButton (int indexToShow) : Button ({}), index (indexToShow) {}
     void show (const Slot*);   // nullptr = leerer Platz
-    void setBypassed (bool b) { bypassed = b; repaint(); }
+    void setBypassed (bool);
 
 private:
     void paintButton (juce::Graphics&, bool highlighted, bool down) override;
 
     const int index;
-    juce::String name, problem;
+    juce::String name, maker, problem;
     bool bypassed = false;
 };
 
@@ -46,6 +47,8 @@ public:
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh(); }
     void refresh();
+    void showBypass();
+    void showTimer();
 
     KumihoProcessor& processor;
     juce::OwnedArray<SlotButton> buttons;
@@ -62,19 +65,24 @@ private:
     juce::TextButton rollButton, parametersButton;
     juce::Slider maxLength, maxRepeats, strength;
     juce::AudioProcessorValueTreeState::SliderAttachment lengthAttachment, repeatsAttachment, strengthAttachment;
-    juce::Label lengthLabel, repeatsLabel, strengthLabel, status;
+    juce::Label lengthLabel, repeatsLabel, strengthLabel, timerLabel, status;
 };
 
 class KumihoEditor final : public juce::AudioProcessorEditor
 {
 public:
     explicit KumihoEditor (KumihoProcessor&);
+    ~KumihoEditor() override { setLookAndFeel (nullptr); }
 
     void paint (juce::Graphics&) override;
     void resized() override;
     void showPool (bool);
 
+    bool isPoolShown() const { return poolView.isVisible(); }
+
 private:
+    KumihoProcessor& kumiho;
+    look::Style style;   // vor allem, was damit gezeichnet wird
     ChainView chainView;
     PoolView poolView;
     juce::TextButton chainTab, poolTab;

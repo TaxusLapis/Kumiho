@@ -533,12 +533,23 @@ static void performanceTest()
     rollAndWait (p);   // alles fixiert: Hinweis statt neuer Kette
     CHECK (p.slots()[0].get() == before && p.status().isNotEmpty());
 
+    {
+        KumihoEditor editor (p);
+        CHECK (editor.getWidth() == 860 && ! editor.isPoolShown());
+        editor.setSize (1000, 600);
+    }
     juce::MemoryBlock project;
     p.getStateInformation (project);
     KumihoProcessor copy (pool);
     copy.prepareToPlay (48000.0, 256);
     copy.setStateInformation (project.getData(), (int) project.getSize());
     CHECK (copy.slots().size() == p.slots().size() && copy.slots()[0]->lock == inPlace);
+    CHECK (KumihoEditor (copy).getWidth() == 1000);
+    {
+        PluginPool empty (folder.getChildFile ("leer.xml"), juce::FileSearchPath(), 2);
+        KumihoProcessor fresh (empty);
+        CHECK (KumihoEditor (fresh).isPoolShown());
+    }
     CHECK (copy.apvts.getRawParameterValue ("bypass1")->load() > 0.5f);
 
     // Automation: jeder Wechsel auf „An“ würfelt einmal.
@@ -805,6 +816,19 @@ static void rollInstalled (PluginPool& pool, const juce::File& folder, int times
     snapshot (editor, folder.getChildFile ("kette.png"));
     editor.showPool (true);
     snapshot (editor, folder.getChildFile ("effekte.png"));
+
+    editor.showPool (false);
+    setParameter (p, "timer", 1.0f);
+    setParameter (p, "bypass", 1.0f);
+    setParameter (p, "stage", 2.0f);
+    pump (200);
+    editor.setSize (780, 460);
+    snapshot (editor, folder.getChildFile ("klein.png"));
+
+    PluginPool nothing (folder.getChildFile ("leer.xml"), juce::FileSearchPath(), 2);
+    KumihoProcessor fresh (nothing);
+    KumihoEditor first (fresh);
+    snapshot (first, folder.getChildFile ("erststart.png"));
 }
 
 static void scanInstalled (PluginPool& pool)

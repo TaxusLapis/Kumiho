@@ -1,5 +1,4 @@
 #include "PluginEditor.h"
-#include "Look.h"
 #include <BinaryData.h>
 
 using namespace look;
@@ -8,11 +7,19 @@ using namespace look;
 void SlotButton::show (const Slot* slot)
 {
     name = slot != nullptr ? slot->description.name : juce::String();
+    maker = slot != nullptr ? slot->description.manufacturerName : juce::String();
     problem = slot != nullptr ? slot->problem : juce::String();
     setEnabled (slot != nullptr && slot->plugin != nullptr);
     setTitle ("Platz " + juce::String (index + 1) + ": " + (slot == nullptr ? "leer" : problem.isEmpty() ? name : name + ", " + problem));
-    setTooltip (slot == nullptr ? juce::String() : name + " (" + slot->description.manufacturerName + ")");
+    setTooltip (slot == nullptr ? juce::String() : name + " (" + maker + utf8 ("): Klick öffnet das Fenster"));
+    setMouseCursor (isEnabled() ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     repaint();
+}
+
+void SlotButton::setBypassed (bool b)
+{
+    if (std::exchange (bypassed, b) != b)
+        repaint();
 }
 
 void SlotButton::paintButton (juce::Graphics& g, bool highlighted, bool)
@@ -30,11 +37,10 @@ void SlotButton::paintButton (juce::Graphics& g, bool highlighted, bool)
     g.setColour (faint);
     g.setFont (font (12.0f));
     g.drawText (juce::String (index + 1), inner.removeFromTop (16), juce::Justification::centred);
+    const auto below = inner.removeFromBottom (30);
     if (problem.isNotEmpty())
-    {
         g.setColour (fox);
-        g.drawFittedText (problem, inner.removeFromBottom (30), juce::Justification::centred, 2);
-    }
+    g.drawFittedText (problem.isNotEmpty() ? problem : maker, below, juce::Justification::centred, 2, 0.95f);
     g.setColour (active ? look::text : faint);
     g.setFont (font (14.0f));
     g.drawFittedText (name, inner, juce::Justification::centred, 5, 0.8f);
@@ -101,10 +107,10 @@ ChainView::ChainView (KumihoProcessor& p)
 
         auto* bypass = bypassButtons.add (new juce::TextButton ("Umgehen"));
         auto* attachment = bypassAttachments.add (new juce::ParameterAttachment (*p.apvts.getParameter ("bypass" + juce::String (i + 1)),
-            [b, bypass] (float value)
+            [this, bypass] (float value)
             {
                 bypass->setToggleState (value > 0.5f, juce::dontSendNotification);
-                b->setBypassed (value > 0.5f);
+                showBypass();
             }));
         bypass->onClick = [bypass, attachment] { attachment->setValueAsCompleteGesture (bypass->getToggleState() ? 0.0f : 1.0f); };
         bypass->setTooltip ("Diesen Platz umgehen");
@@ -119,29 +125,31 @@ ChainView::ChainView (KumihoProcessor& p)
         };
         lock->setTooltip (utf8 ("Fixieren: bleibt beim Würfeln samt Reglern erhalten, am selben Ort, am Anfang oder am Ende"));
 
+        bypass->setColour (juce::TextButton::buttonOnColourId, text);
         for (auto* small : { bypass, lock })
-        {
-            style (*small);
             addChildComponent (small);
-        }
     }
 
     for (auto* b : { &totalBypass, &timer })
     {
-        style (*b);
         b->setClickingTogglesState (true);
         addAndMakeVisible (b);
     }
+    totalBypass.setColour (juce::TextButton::buttonOnColourId, text);
+    totalBypass.onStateChange = [this] { showBypass(); };
+    timer.onStateChange = [this] { showTimer(); };
+    timer.setTooltip (utf8 ("Würfelt von selbst im eingestellten Abstand"));
+    timerLabel.setText ("alle", juce::dontSendNotification);
+    timerLabel.setFont (font (15.0f));
+    timerLabel.setJustificationType (juce::Justification::centred);
+    addAndMakeVisible (timerLabel);
     timerUnit.addItemList ({ "Takte", "Sekunden" }, 1);
     timerTarget.addItemList ({ utf8 ("Kette würfeln"), utf8 ("Nur Regler") }, 1);
     timerUnit.setTitle ("Timer-Einheit");
     timerTarget.setTitle ("Timer-Ziel");
     timerUnit.setTooltip (utf8 ("Takte zählen nur während der Wiedergabe"));
     for (auto* box : { &timerUnit, &timerTarget })
-    {
-        style (*box);
         addAndMakeVisible (box);
-    }
     style (timerCount);
     timerCount.setTitle ("Timer-Abstand");
     addAndMakeVisible (timerCount);
@@ -149,14 +157,12 @@ ChainView::ChainView (KumihoProcessor& p)
     targetAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (p.apvts, "timerTarget", timerTarget);
 
     rollButton.setButtonText (utf8 ("Kette würfeln"));
-    style (rollButton);
     rollButton.setColour (juce::TextButton::buttonColourId, fox);
     rollButton.setColour (juce::TextButton::textColourOffId, background);
     rollButton.onClick = [this] { processor.roll(); };
     addAndMakeVisible (rollButton);
 
     parametersButton.setButtonText (utf8 ("Nur Regler würfeln"));
-    style (parametersButton);
     parametersButton.onClick = [this] { processor.rollParameters(); };
     addAndMakeVisible (parametersButton);
 
@@ -169,12 +175,10 @@ ChainView::ChainView (KumihoProcessor& p)
         style (*slider);
         slider->setTitle (label->getText());
         addAndMakeVisible (slider);
-        label->setColour (juce::Label::textColourId, text);
         label->setFont (font (15.0f));
         addAndMakeVisible (label);
     }
 
-    status.setColour (juce::Label::textColourId, faint);
     status.setFont (font (14.0f));
     status.setMinimumHorizontalScale (1.0f);
     addAndMakeVisible (status);
@@ -182,12 +186,27 @@ ChainView::ChainView (KumihoProcessor& p)
     processor.addChangeListener (this);
     processor.pool.addChangeListener (this);
     refresh();
+    showBypass();
+    showTimer();
 }
 
 ChainView::~ChainView()
 {
     processor.removeChangeListener (this);
     processor.pool.removeChangeListener (this);
+}
+
+void ChainView::showBypass()
+{
+    for (int i = 0; i < bypassButtons.size(); ++i)
+        buttons[i]->setBypassed (bypassButtons[i]->getToggleState() || totalBypass.getToggleState());
+}
+
+// Ausgeschaltet bleibt der Timer einstellbar, tritt aber zurück.
+void ChainView::showTimer()
+{
+    for (auto* c : std::initializer_list<juce::Component*> { &timerTarget, &timerLabel, &timerCount, &timerUnit })
+        c->setAlpha (timer.getToggleState() ? 1.0f : 0.5f);
 }
 
 void ChainView::refresh()
@@ -212,7 +231,11 @@ void ChainView::refresh()
     parametersButton.setEnabled (! processor.isLoading() && ! slots.empty());
 
     auto line = processor.status();
-    if (line.isEmpty())
+    const auto chaosOn = stages[2]->getToggleState();
+    status.setColour (juce::Label::textColourId, chaosOn ? fox : line.isNotEmpty() ? text : faint);
+    if (chaosOn)
+        line << (line.isEmpty() ? "" : ". ") << utf8 ("Chaos läuft ohne Limiter und kann sehr laut werden.");
+    else if (line.isEmpty())
         line = slots.empty() ? processor.pool.effects().empty() ? utf8 ("Noch keine Effekte: erst unter „Effekte“ scannen.")
                                                                : utf8 ("Noch keine Kette. Der Ton läuft unverändert durch.")
                              : utf8 ("Klick auf einen Platz öffnet das Fenster des Effekts.");
@@ -251,7 +274,9 @@ void ChainView::resized()
     timing.removeFromLeft (8);
     timerTarget.setBounds (timing.removeFromLeft (140));
     timing.removeFromLeft (8);
+    timerLabel.setBounds (timing.removeFromLeft (40));
     timerUnit.setBounds (timing.removeFromRight (110));
+    timing.removeFromRight (8);
     timerCount.setBounds (timing);
     area.removeFromBottom (8);
     auto line = area.removeFromBottom (28);
@@ -275,7 +300,7 @@ void ChainView::resized()
 
 // ---------- Fenster ----------
 KumihoEditor::KumihoEditor (KumihoProcessor& p)
-    : AudioProcessorEditor (p), chainView (p), poolView (p.pool)
+    : AudioProcessorEditor (p), kumiho (p), chainView (p), poolView (p.pool)
 {
     chainTab.setButtonText ("Kette");
     poolTab.setButtonText ("Effekte");
@@ -284,17 +309,16 @@ KumihoEditor::KumihoEditor (KumihoProcessor& p)
     chainTab.setConnectedEdges (juce::Button::ConnectedOnRight);
     poolTab.setConnectedEdges (juce::Button::ConnectedOnLeft);
     for (auto* b : { &chainTab, &poolTab })
-    {
-        style (*b);
         addAndMakeVisible (b);
-    }
     addChildComponent (chainView);
     addChildComponent (poolView);
-    showPool (false);
+    setLookAndFeel (&style);   // erst jetzt, sonst erfahren die Kinder nichts davon
+    showPool (p.slots().empty() && p.pool.effects().empty());   // beim ersten Start gleich zum Scan
 
+    const auto width = p.editorWidth.load(), height = p.editorHeight.load();   // resized() überschreibt sie
     setResizable (true, true);
     setResizeLimits (780, 460, 1400, 1000);
-    setSize (860, 540);
+    setSize (juce::jlimit (780, 1400, width), juce::jlimit (460, 1000, height));
 }
 
 void KumihoEditor::showPool (bool b)
@@ -321,4 +345,6 @@ void KumihoEditor::resized()
     chainTab.setBounds (header.removeFromRight (100));
     chainView.setBounds (area);
     poolView.setBounds (area);
+    kumiho.editorWidth = getWidth();
+    kumiho.editorHeight = getHeight();
 }

@@ -2,21 +2,35 @@
 
 VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Effekten würfelt. Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselbe mit Ableton-Werkseffekten macht.
 
-**Stand: Schritt 4 von 5.** Alle geplanten Funktionen sind da. Es fehlen der Feinschliff der Oberfläche und der fertige Build im Ordner `release`. Der ganze Plan steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
+**Stand: Version 0.1, Prototyp.** Alle geplanten Funktionen sind da. Was genau wie funktioniert und wo die Grenzen liegen, steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
+
+## Installieren
+
+Fertig gebaut für Windows (64 Bit) liegt alles im Ordner [`release/`](release/); Zusatzsoftware ist nicht nötig:
+
+- `release/Kumiho.vst3`: das Plugin für Ableton und andere VST3-Programme
+- `release/Kumiho.exe`: das Standalone-Programm zum Ausprobieren ohne DAW. `KumihoScanner.exe` muss daneben liegen bleiben.
+
+DAW schließen und diesen Befehl in PowerShell im Projektordner ausführen; Windows fragt nach Administratorrechten:
+
+```powershell
+Start-Process powershell -Verb RunAs -ArgumentList "-NoProfile -Command Copy-Item -Recurse -Force '$PWD\release\Kumiho.vst3' 'C:\Program Files\Common Files\VST3\'"
+```
+
+Danach in der DAW neu nach Plugins suchen lassen und Kumiho auf eine Audiospur legen. Die Dateien sind nicht signiert, deshalb kann Windows beim ersten Start von `Kumiho.exe` warnen (*Weitere Informationen → Trotzdem ausführen*).
 
 ## Benutzen
 
-1. Den Ordner `Kumiho.vst3` nach `C:\Program Files\Common Files\VST3` kopieren und in der DAW nach Plugins suchen lassen. Zum Ausprobieren ohne DAW reicht `Kumiho.exe`.
-2. Unter **Effekte** auf **Effekte scannen** klicken. Der erste Scan dauert je nach Sammlung ein paar Minuten, spätere prüfen nur neue und geänderte Dateien.
-3. Effekte abwählen, die nie gewürfelt werden sollen. **Alle an** und **Alle aus** wirken auf die Liste, die gerade zu sehen ist, also auch auf Suchergebnisse.
-4. Unter **Kette** die höchste Anzahl einstellen und **Kette würfeln**. Die alte Kette spielt weiter, bis die neue geladen ist. Ein Klick auf einen Platz öffnet das Fenster des Effekts.
+1. Beim ersten Öffnen zeigt Kumiho die Ansicht **Effekte**: auf **Effekte scannen** klicken. Der erste Scan dauert je nach Sammlung ein paar Minuten, spätere prüfen nur neue und geänderte Dateien.
+2. Effekte abwählen, die nie gewürfelt werden sollen. **Alle an** und **Alle aus** wirken auf die Liste, die gerade zu sehen ist, also auch auf Suchergebnisse.
+3. Unter **Kette** die höchste Anzahl einstellen und **Kette würfeln**. Die alte Kette spielt weiter, bis die neue geladen ist. Ein Klick auf einen Platz öffnet das Fenster des Effekts.
 
 | Bedienelement | Wirkung |
 |---|---|
 | Kette würfeln | neue Effekte mit neuen Reglern |
 | Nur Regler würfeln | gleiche Effekte, neue Regler |
 | Stärke | 100 % = komplett neu, weniger = Variation um die aktuellen Werte |
-| Umgehen | nur diesen Platz umgehen; der Bypass gehört zum Platz, bei einem fixierten Effekt wandert er mit |
+| Umgehen (hell = umgangen) | nur diesen Platz umgehen; der Bypass gehört zum Platz, bei einem fixierten Effekt wandert er mit |
 | frei / Ort / Anfang / Ende | Fixierung, jeder Klick schaltet weiter. Fixierte Effekte bleiben beim Würfeln samt Reglern erhalten und zählen bei „Effekte höchstens“ mit |
 | Alles umgehen | die ganze Kette umgehen, auch über den Bypass der DAW |
 | Timer | würfelt von selbst: die Kette oder nur die Regler, alle 1 bis 64 Takte oder Sekunden. Takte zählen nur während der Wiedergabe |
@@ -25,6 +39,8 @@ VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Ef
 | Chaos (Mandrake) | voll zufällig, **ohne Limiter: Lautstärke vorher herunterdrehen!** |
 
 Ein Wechsel der Stufe würfelt die Regler neu. In *Leise* und *Wild* bekommt ein Effekt, der den Ton verschluckt, bis zu dreimal neue Regler. Hilft das nicht, wird er übergangen und mit „stumm“ markiert. Das nächste Würfeln gibt ihm eine neue Chance.
+
+Die Fenstergröße speichert Kumiho mit dem Projekt.
 
 **Automation:** In der DAW lassen sich alle Einstellungen automatisieren, dazu *Kette würfeln* und *Regler würfeln*. Diese beiden sind Schalter: Jeder Wechsel auf „An“ würfelt einmal, davor muss der Schalter wieder auf „Aus“ stehen.
 

@@ -435,6 +435,8 @@ void KumihoProcessor::getStateInformation (juce::MemoryBlock& data)
     }
 
     juce::XmlElement xml ("KUMIHO");
+    xml.setAttribute ("width", editorWidth.load());
+    xml.setAttribute ("height", editorHeight.load());
     xml.addChildElement (apvts.copyState().createXml().release());
     for (const auto& slot : playing->slots)
     {
@@ -471,6 +473,8 @@ void KumihoProcessor::restore()
     building.reset();
     message.clear();
 
+    editorWidth = xml->getIntAttribute ("width", editorWidth);
+    editorHeight = xml->getIntAttribute ("height", editorHeight);
     if (auto* values = xml->getChildByName (apvts.state.getType()))
         apvts.replaceState (juce::ValueTree::fromXml (*values));
     rolledStage = stage();   // das Projekt bringt seine Regler mit, nichts neu würfeln

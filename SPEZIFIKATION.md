@@ -1,4 +1,4 @@
-# Kumiho – Spezifikation (Entwurf)
+# Kumiho – Spezifikation
 
 Kumiho ist ein VST3-Effekt. Er lädt zufällig ausgewählte, auf dem Rechner installierte VST3-Effekte in sich, schaltet sie zu einer Kette und stellt ihre Parameter zufällig ein. Der Name kommt vom neunschwänzigen Fuchs der koreanischen Sage, der wie die Sirenen lockt und verschlingt: neun Schwänze, neun Plätze.
 
@@ -32,7 +32,7 @@ Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselb
 - **K10 Bypass:** je Platz und für die ganze Kette, ohne Knacksen und ohne Zeitversatz: 20 ms Überblendung auf das Eingangssignal, verzögert um die gemeldete Latenz. Umgangene Effekte rechnen weiter, und die Latenz von Kumiho bleibt gleich. Der Bypass gehört zum Platz; mit einem fixierten Effekt wandert er mit.
 - **K11 Originalfenster:** Ein Klick öffnet die Oberfläche des Herstellers. Effekte ohne eigene Oberfläche bekommen eine einfache Reglerliste.
 - **K12 Timer:** alle N Takte (während der Wiedergabe) oder N Sekunden, umschaltbar zwischen *Kette* und *Nur Parameter*. Lädt noch eine Kette, fällt der Schritt aus. Ein Rücksprung in einer Schleife zählt als Taktwechsel.
-- **K13 Speichern:** Das Ableton-Set merkt sich Kette, Einstellungen jedes Effekts, Fixierungen und Bypass. Fehlt ein Effekt beim Laden, bleibt sein Platz als „fehlt“ markiert und leitet den Ton durch; seine Daten gehen nicht verloren.
+- **K13 Speichern:** Das Ableton-Set merkt sich Kette, Einstellungen jedes Effekts, Fixierungen, Bypass und die Fenstergröße. Fehlt ein Effekt beim Laden, bleibt sein Platz als „fehlt“ markiert und leitet den Ton durch; seine Daten gehen nicht verloren.
 - **K14 Automation in Live:** Kette würfeln, Parameter würfeln, Stärke, Wildheit, Bypass gesamt und Bypass je Platz (1–9).
 - **K15 Latenz:** Kumiho meldet Live die Summe der Latenzen aller Effekte.
 
@@ -49,7 +49,7 @@ Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselb
 
 ## Reihenfolge
 
-Nach jedem Schritt gibt es etwas zum Ausprobieren.
+Nach jedem Schritt gibt es etwas zum Ausprobieren. Alle fünf Schritte sind gebaut; der Test in Ableton steht noch aus.
 
 1. **Scan und Pool** (K1, K2) in der Standalone-Version. *Fertig, wenn* alle installierten VST3s gescannt sind und ein absichtlich abstürzendes Test-Plugin nur auf der Sperrliste landet.
 2. **Kette** (K3, K4, K8, K11, K13, K15). *Fertig, wenn* eine gewürfelte Kette in Ableton klingt und nach Speichern und Neuladen des Sets gleich ist.
