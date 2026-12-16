@@ -21,12 +21,12 @@ Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselb
 - **K2 Pool:** Häkchenliste aller gefundenen Effekte mit Suche. Nach dem Scan sind alle an. Kumiho selbst ist nie im Pool.
 - **K3 Kette würfeln:** 1 bis X Effekte, X einstellbar von 1 bis 9. Derselbe Effekt kommt höchstens W-mal vor, W von 1 bis X.
 - **K4 Wechsel:** Die alte Kette spielt weiter, bis die neue fertig geladen ist. Dann blendet Kumiho in etwa 50 ms über.
-- **K5 Parameter würfeln:** auch einzeln, ohne die Kette zu ändern. Stärke 0–100 % mischt zwischen aktuellem und zufälligem Wert. Ausgenommen sind Bypass, Programm- und Presetwahl sowie Parameter, die das Plugin als nicht automatisierbar meldet.
+- **K5 Parameter würfeln:** auch einzeln, ohne die Kette zu ändern. Stärke 0–100 % mischt zwischen aktuellem und zufälligem Wert. Ausgenommen sind der Hauptschalter (Bypass, Power), Programm- und Presetwahl, MIDI-Controller, Einstellungen der Oberfläche (Tooltips, Farbschema, Oversampling …), namenlose Parameter und solche, die das Plugin als nicht automatisierbar meldet.
 - **K6 Wildheit** mit den Icons aus Sirens; ein Wechsel würfelt die Parameter neu:
   1. *Leise* (Panda): Regler für Lautstärke, Gain, Drive und Feedback nie über dem Standardwert, Limiter am Ende.
   2. *Wild* (Moo Deng): voll zufällig, Limiter am Ende.
   3. *Chaos* (Mandrake): voll zufällig, ohne Limiter.
-- **K7 Stille** (nur Leise und Wild): In beiden Stufen fallen Pegel-Regler höchstens ein Viertel des Wegs unter ihren Standardwert, und Mute bleibt aus. Ist ein Effekt trotz Eingangssignal eine Sekunde lang stumm, würfelt Kumiho seine Parameter neu, höchstens dreimal. Danach geht er auf Bypass und wird markiert.
+- **K7 Stille** (nur Leise und Wild): In beiden Stufen fallen Pegel-Regler höchstens ein Viertel des Wegs unter ihren Standardwert, und Mute, Solo und Kill bleiben auf ihrem Standardwert. Drückt ein Effekt den Ton eine Sekunde lang unter 1 % (−40 dB) dessen, was vorn in die Kette geht, würfelt Kumiho seine Parameter neu, höchstens dreimal. Danach geht er auf Bypass und wird markiert. Der Schutz beobachtet jeden Effekt nur 10 Sekunden lang nach dem Würfeln und nicht bei offenem Fenster, damit er keine Einstellungen von Hand überschreibt.
 - **K8 Notbremse** (alle Stufen): Liefert ein Effekt ungültige Werte (NaN, unendlich), wird er sofort auf Bypass gesetzt und markiert.
 - **K9 Fixierung:** je Effekt *frei*, *Ort*, *Anfang* oder *Ende*, mit den Regeln aus Sirens. Fixierte Effekte behalten beim Würfeln ihre Parameter.
 - **K10 Bypass:** je Platz und für die ganze Kette, ohne Knacksen und ohne Zeitversatz.
@@ -60,7 +60,9 @@ Nach jedem Schritt gibt es etwas zum Ausprobieren.
 ## Bekannte Grenzen
 
 - **Absturz im Betrieb:** Die geladenen Effekte laufen im Prozess von Ableton. Stürzt einer ab, stürzt Ableton mit ab. Nur der Scan ist davor geschützt. Vor jedem Laden merkt sich Kumiho den Effekt; ist Live beim Laden abgestürzt, wird er beim nächsten Start gesperrt.
+- **Würfeln kann Fehler in Effekten auslösen:** Von 79 installierten Effekten hielten 78 einem Belastungstest stand (300-mal Regler würfeln bei laufendem Ton). `Crystalline` stürzt ab, sobald sich „Start Time Sync“ während der Wiedergabe ändert; Kumiho würfelt diesen Regler deshalb nie.
 - **Stocken beim Laden:** JUCE erzeugt VST3-Effekte auf dem Thread der Bedienoberfläche. Der Ton läuft weiter, aber das Fenster von Live kann je Effekt kurz stehen bleiben. Kumiho lädt deshalb einen Effekt nach dem anderen und nicht alle am Stück.
 - **Latenzwechsel:** Ändert sich die Latenz der Kette, gleicht Live neu ab. Das kann kurz hörbar sein.
 - **Kopierschutz:** Nicht freigeschaltete Plugins können beim Scan oder Laden Fenster öffnen. Solche Plugins am besten im Pool abwählen.
-- **Schutz nach Namen:** Ob ein Regler laut macht, erkennt Kumiho nur an seinem Namen. Verlässlich ist in *Leise* und *Wild* der Limiter, in *Chaos* nichts.
+- **Schutz nach Namen:** Ob ein Regler laut macht, erkennt Kumiho nur an seinem Namen. Verlässlich ist in *Leise* und *Wild* der Limiter, in *Chaos* nichts. Der Limiter greift sofort und ohne Latenz bei 0 dBFS; darunter lässt er den Ton unverändert.
+- **Speichern hängt vom Effekt ab:** Kumiho sichert, was der Effekt selbst als Zustand liefert. `bx_rockrack V3 Player` zum Beispiel vergisst dabei seinen Regler „Master Out“.

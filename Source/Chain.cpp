@@ -1,5 +1,4 @@
 #include "Chain.h"
-#include <numeric>
 
 namespace
 {
@@ -101,13 +100,50 @@ void Slot::prepare (double sampleRate, int blockSize)
     if (plugin == nullptr)
         return;
 
+    rate = sampleRate;
     plugin->prepareToPlay (sampleRate, blockSize);
     work.setSize (juce::jmax (2, plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels()), blockSize);
 }
 
+int Slot::randomize (Stage stage, float strength, juce::Random& random)
+{
+    if (plugin == nullptr)
+        return 0;
+
+    int count = 0;
+    for (auto* p : plugin->getParameters())
+    {
+        const auto name = p->getName (100);
+        if (! p->isAutomatable() || p == plugin->getBypassParameter() || ! isSoundParameter (name))
+            continue;
+
+        p->setValue (rollValue ({ name, p->getValue(), p->getDefaultValue(), p->isDiscrete() ? p->getNumSteps() : 0 },
+                                strength, stage, random));
+        ++count;
+    }
+
+    const juce::ScopedLock sl (plugin->getCallbackLock());
+    if (skipped)
+    {
+        plugin->reset();   // ungültige Werte können sonst im Effekt hängen bleiben
+        problem.clear();
+        skipped = false;
+    }
+    output = {};
+    silentSamples = 0;
+    watchedSamples = (int) (rate * 10.0);
+    return count;
+}
+
+void Slot::skip (const juce::String& reason)
+{
+    problem = reason;
+    skipped = true;
+}
+
 void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playHead)
 {
-    if (plugin == nullptr || invalidOutput)
+    if (plugin == nullptr || skipped)
         return;
 
     const auto samples = stereo.getNumSamples();
@@ -131,7 +167,7 @@ void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playH
         for (int i = 0; i < samples; ++i)
             if (! std::isfinite (block.getSample (ch, i)))
             {
-                invalidOutput = true;
+                skipped = true;
                 return;   // stereo enthält noch das Eingangssignal
             }
 
@@ -139,8 +175,28 @@ void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playH
         stereo.copyFrom (ch, 0, block, ch, 0, samples);
 }
 
+float Slot::watch (const juce::AudioBuffer<float>& stereo, float before, float chainInput)
+{
+    if (plugin == nullptr || skipped)
+        return before;
+
+    const juce::ScopedLock sl (plugin->getCallbackLock());   // randomize() setzt die Zähler zurück
+    output.push (stereo, rate);
+
+    // Nur werten, wenn vorn etwas Hörbares ankommt und nicht schon ein Platz davor zu leise ist.
+    const auto threshold = chainInput * 0.01f;
+    if (watchedSamples > 0 && chainInput > 0.001f && before >= threshold)
+    {
+        const auto samples = stereo.getNumSamples();
+        silentSamples = output.level < threshold ? silentSamples + samples : 0;
+        watchedSamples -= samples;
+    }
+    return output.level;
+}
+
 void Chain::prepare (double sampleRate, int blockSize)
 {
+    rate = sampleRate;
     maxBlock = blockSize;
     for (auto& slot : slots)
         slot->prepare (sampleRate, blockSize);
@@ -156,8 +212,13 @@ void Chain::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* play
     {
         juce::AudioBuffer<float> part (stereo.getArrayOfWritePointers(), 2, start,
                                        juce::jmin (maxBlock, stereo.getNumSamples() - start));
+        input.push (part, rate);
+        auto level = input.level;
         for (auto& slot : slots)
+        {
             slot->process (part, playHead);
+            level = slot->watch (part, level, input.level);
+        }
     }
 }
 
@@ -165,23 +226,7 @@ int Chain::latency() const
 {
     int total = 0;
     for (const auto& slot : slots)
-        if (slot->plugin != nullptr && ! slot->invalidOutput)
+        if (slot->plugin != nullptr && ! slot->skipped)
             total += slot->plugin->getLatencySamples();
     return total;
-}
-
-std::vector<int> pickEffects (int poolSize, int n, int maxRepeats, juce::Random& random)
-{
-    std::vector<int> counts ((size_t) poolSize), free ((size_t) poolSize), result;
-    std::iota (free.begin(), free.end(), 0);
-
-    while ((int) result.size() < n && ! free.empty())   // Pool erschöpft: Kette wird kürzer
-    {
-        const auto at = random.nextInt ((int) free.size());
-        const auto effect = free[(size_t) at];
-        result.push_back (effect);
-        if (++counts[(size_t) effect] >= maxRepeats)
-            free.erase (free.begin() + at);
-    }
-    return result;
 }

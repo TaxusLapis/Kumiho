@@ -19,8 +19,12 @@ if(MSVC)
 endif()
 
 set(KUMIHO_DEFINITIONS JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 JUCE_PLUGINHOST_VST3=1)
-set(KUMIHO_SOURCES Source/PluginPool.cpp Source/PoolView.cpp Source/Chain.cpp
+set(KUMIHO_SOURCES Source/PluginPool.cpp Source/PoolView.cpp Source/Chain.cpp Source/Dice.cpp
     Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+
+# Icons der Wildheitsstufen, aus Sirens.
+file(GLOB KUMIHO_ART CONFIGURE_DEPENDS art/*.png)
+juce_add_binary_data(KumihoArt SOURCES ${KUMIHO_ART})
 
 # Hilfsprozess: öffnet genau eine VST3-Datei. Stürzt sie ab, trifft es nur ihn.
 juce_add_console_app(KumihoScanner PRODUCT_NAME "KumihoScanner")
@@ -45,7 +49,7 @@ juce_add_plugin(Kumiho
 target_sources(Kumiho PRIVATE ${KUMIHO_SOURCES})
 target_compile_definitions(Kumiho PUBLIC ${KUMIHO_DEFINITIONS})
 target_link_libraries(Kumiho
-    PRIVATE juce::juce_audio_utils
+    PRIVATE juce::juce_audio_utils KumihoArt
     PUBLIC  juce::juce_recommended_config_flags
             juce::juce_recommended_lto_flags
             juce::juce_recommended_warning_flags)
@@ -80,7 +84,7 @@ juce_add_console_app(KumihoTests PRODUCT_NAME "KumihoTests")
 target_sources(KumihoTests PRIVATE Tests/KumihoTests.cpp ${KUMIHO_SOURCES})
 target_compile_definitions(KumihoTests PRIVATE ${KUMIHO_DEFINITIONS} JUCE_MODAL_LOOPS_PERMITTED=1 TEST_PLUGIN_DIR="${TEST_PLUGINS}")
 target_link_libraries(KumihoTests
-    PRIVATE juce::juce_audio_utils
+    PRIVATE juce::juce_audio_utils KumihoArt
             juce::juce_recommended_config_flags
             juce::juce_recommended_warning_flags)
 add_dependencies(KumihoTests KumihoScanner TestCrash TestHang TestFx_VST3)

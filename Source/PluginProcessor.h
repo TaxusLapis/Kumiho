@@ -16,6 +16,7 @@ public:
     ~KumihoProcessor() override;
 
     void roll();
+    void rollParameters();
     bool isLoading() const { return building != nullptr; }
     juce::String status() const;
     const std::vector<std::unique_ptr<Slot>>& slots() const { return playing->slots; }   // nur Message-Thread
@@ -56,9 +57,16 @@ private:
     void loadNext();
     void restore();
     void install (std::unique_ptr<Chain>);
+    void guard();
+    Stage stage() const { return (Stage) (1 + (int) stageValue->load()); }
+    float strength() const { return apvts.getRawParameterValue ("strength")->load() / 100.0f; }
+    void limit (juce::AudioBuffer<float>&);
+    void processChains (juce::AudioBuffer<float>&);
     void updateLatency();
     void closeWindows();
 
+    const std::atomic<float>* const stageValue;
+    Stage rolledStage = quiet;   // Stufe, mit der zuletzt gewürfelt wurde; weicht sie ab, würfelt der Timer neu
     juce::Random random;
     juce::String message;
     bool busy = false;   // ein Effekt lädt gerade; Lizenzfenster können dabei Nachrichten durchlassen
@@ -73,6 +81,7 @@ private:
     juce::AudioBuffer<float> fadeBuffer;
     double rate = 44100.0;
     int blockSize = 512;
+    float limiterGain = 1.0f;
 
     juce::CriticalSection restoreLock;
     juce::MemoryBlock restoring;   // noch nicht geladener Projektstand; solange gilt er auch beim Speichern

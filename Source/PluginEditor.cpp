@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Look.h"
+#include <BinaryData.h>
 
 using namespace look;
 
@@ -38,11 +39,57 @@ void SlotButton::paintButton (juce::Graphics& g, bool highlighted, bool)
     g.drawFittedText (name, inner, juce::Justification::centred, 5, 0.8f);
 }
 
+// ---------- Wildheit ----------
+void StageButton::paintButton (juce::Graphics& g, bool highlighted, bool)
+{
+    const auto on = getToggleState();
+    auto area = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (panel.brighter (highlighted ? 0.15f : 0.0f));
+    g.fillRoundedRectangle (area, 6.0f);
+    if (on || hasKeyboardFocus (false))
+    {
+        g.setColour (hasKeyboardFocus (false) ? look::text : fox);
+        g.drawRoundedRectangle (area, 6.0f, 2.0f);
+    }
+
+    auto inner = getLocalBounds().reduced (6);
+    g.setColour (on ? look::text : faint);
+    g.setFont (font (14.0f, on));
+    g.drawText (getName(), inner.removeFromBottom (18), juce::Justification::centred);
+    const auto tile = inner.withTrimmedBottom (2).toFloat();   // die Zeichnungen sind dunkel und brauchen hellen Grund
+    g.setColour (look::text.withAlpha (on ? 1.0f : 0.45f));
+    g.fillRoundedRectangle (tile.withSizeKeepingCentre (tile.getHeight(), tile.getHeight()), 5.0f);
+    g.setOpacity (on ? 1.0f : 0.8f);
+    g.drawImage (on ? threat : calm, inner.toFloat(), juce::RectanglePlacement::centred);
+}
+
 // ---------- Kette ----------
 ChainView::ChainView (KumihoProcessor& p)
     : processor (p),
-      lengthAttachment (p.apvts, "maxLength", maxLength), repeatsAttachment (p.apvts, "maxRepeats", maxRepeats)
+      stageAttachment (*p.apvts.getParameter ("stage"), [this] (float value)
+      {
+          for (int i = 0; i < stages.size(); ++i)
+              stages[i]->setToggleState (i == (int) value, juce::dontSendNotification);
+      }),
+      lengthAttachment (p.apvts, "maxLength", maxLength), repeatsAttachment (p.apvts, "maxRepeats", maxRepeats),
+      strengthAttachment (p.apvts, "strength", strength)
 {
+    const auto image = [] (const char* data, int size) { return juce::ImageCache::getFromMemory (data, size); };
+    using namespace BinaryData;
+    stages.add (new StageButton ("Leise", image (panda_calm_png, panda_calm_pngSize), image (panda_threat_png, panda_threat_pngSize)));
+    stages.add (new StageButton ("Wild", image (moodeng_calm_png, moodeng_calm_pngSize), image (moodeng_threat_png, moodeng_threat_pngSize)));
+    stages.add (new StageButton ("Chaos", image (mandrake_calm_png, mandrake_calm_pngSize), image (mandrake_threat_png, mandrake_threat_pngSize)));
+    const juce::StringArray hints { utf8 ("Regler, die laut machen, bleiben beim Standardwert oder darunter. Limiter an."),
+                                    utf8 ("Voll zufällig. Limiter an."),
+                                    utf8 ("Voll zufällig, ohne Limiter: kann sehr laut werden!") };
+    for (int i = 0; i < stages.size(); ++i)
+    {
+        stages[i]->setTooltip (hints[i]);
+        stages[i]->onClick = [this, i] { stageAttachment.setValueAsCompleteGesture ((float) i); };
+        addAndMakeVisible (stages[i]);
+    }
+    stageAttachment.sendInitialUpdate();
+
     for (int i = 0; i < KumihoProcessor::maxSlots; ++i)
     {
         auto* b = buttons.add (new SlotButton (i));
@@ -57,9 +104,16 @@ ChainView::ChainView (KumihoProcessor& p)
     rollButton.onClick = [this] { processor.roll(); };
     addAndMakeVisible (rollButton);
 
-    lengthLabel.setText (utf8 ("Höchstens so viele Effekte"), juce::dontSendNotification);
-    repeatsLabel.setText (utf8 ("Derselbe Effekt höchstens"), juce::dontSendNotification);
-    for (auto [slider, label] : { std::pair { &maxLength, &lengthLabel }, { &maxRepeats, &repeatsLabel } })
+    parametersButton.setButtonText (utf8 ("Nur Regler würfeln"));
+    style (parametersButton);
+    parametersButton.onClick = [this] { processor.rollParameters(); };
+    addAndMakeVisible (parametersButton);
+
+    lengthLabel.setText (utf8 ("Effekte höchstens"), juce::dontSendNotification);
+    repeatsLabel.setText (utf8 ("Derselbe höchstens"), juce::dontSendNotification);
+    strengthLabel.setText (utf8 ("Stärke in %"), juce::dontSendNotification);
+    strength.setTooltip ("100 = Regler komplett neu, weniger = Variation um die aktuellen Werte");
+    for (auto [slider, label] : { std::pair { &maxLength, &lengthLabel }, { &maxRepeats, &repeatsLabel }, { &strength, &strengthLabel } })
     {
         slider->setSliderStyle (juce::Slider::LinearHorizontal);
         slider->setTextBoxStyle (juce::Slider::TextBoxRight, false, 36, 24);
@@ -98,6 +152,7 @@ void ChainView::refresh()
         buttons[i]->show (i < (int) slots.size() ? slots[(size_t) i].get() : nullptr);
 
     rollButton.setEnabled (! processor.isLoading());
+    parametersButton.setEnabled (! processor.isLoading() && ! slots.empty());
 
     auto line = processor.status();
     if (line.isEmpty())
@@ -116,13 +171,21 @@ void ChainView::resized()
 {
     auto area = getLocalBounds().reduced (16, 8);
 
-    auto bottom = area.removeFromBottom (84);
-    rollButton.setBounds (bottom.removeFromRight (180).withSizeKeepingCentre (180, 48));
-    bottom.removeFromRight (20);
-    for (auto [slider, label] : { std::pair { &maxLength, &lengthLabel }, { &maxRepeats, &repeatsLabel } })
+    auto bottom = area.removeFromBottom (108);
+    auto actions = bottom.removeFromRight (170);
+    rollButton.setBounds (actions.removeFromTop (60));
+    actions.removeFromTop (8);
+    parametersButton.setBounds (actions);
+    bottom.removeFromRight (16);
+    for (int i = stages.size(); --i >= 0;)
     {
-        auto row = bottom.removeFromTop (42);
-        label->setBounds (row.removeFromLeft (200));
+        stages[i]->setBounds (bottom.removeFromRight (84));
+        bottom.removeFromRight (i > 0 ? 6 : 16);
+    }
+    for (auto [slider, label] : { std::pair { &maxLength, &lengthLabel }, { &maxRepeats, &repeatsLabel }, { &strength, &strengthLabel } })
+    {
+        auto row = bottom.removeFromTop (36);
+        label->setBounds (row.removeFromLeft (140));
         slider->setBounds (row);
     }
     area.removeFromBottom (8);
@@ -157,8 +220,8 @@ KumihoEditor::KumihoEditor (KumihoProcessor& p)
     showPool (false);
 
     setResizable (true, true);
-    setResizeLimits (620, 360, 1400, 1000);
-    setSize (760, 460);
+    setResizeLimits (760, 380, 1400, 1000);
+    setSize (840, 480);
 }
 
 void KumihoEditor::showPool (bool b)

@@ -1,8 +1,10 @@
 // Ohne Argumente: Selbsttest mit einem heilen und drei kaputten Plugins.
 // Für Versuche mit den installierten VST3s; Ergebnisse und Bilder landen im Ordner:
 //   scan <Ordner>            alle Dateien scannen, Kennungen ausgeben
-//   effekt <Ordner> <Kennung>  einen Effekt laden, Rauschen durchschicken, speichern, neu laden
-//   wuerfeln <Ordner> <n>      n Ketten würfeln, während der Ton läuft
+//   effekt <Ordner> <Kennung>  einen Effekt laden, Regler würfeln, Rauschen durchschicken, speichern, neu laden
+//   stress <Ordner> <Kennung> <n>  Regler eines Effekts n-mal bei laufendem Ton würfeln
+//   regler <Ordner> <Kennung>  alle Regler eines Effekts ausgeben
+//   wuerfeln <Ordner> <n> <Stufe 1-3> <ms>  n Ketten würfeln und je so lange anhören, während der Ton läuft
 #include "../Source/PluginEditor.h"
 #include <iostream>
 #include <thread>
@@ -117,10 +119,10 @@ static std::vector<float> feed (KumihoProcessor& p, int blocks)
     return out;
 }
 
-static juce::AudioProcessorParameter* level (const Slot& slot)
+static juce::AudioProcessorParameter* level (const Slot& slot, const char* name = "Gain")
 {
     for (auto* parameter : slot.plugin->getParameters())
-        if (parameter->getName (50) == "Pegel")
+        if (parameter->getName (50) == name)
             return parameter;
     return nullptr;
 }
@@ -131,6 +133,7 @@ static void setParameter (KumihoProcessor& p, const char* id, float value)
     parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
 }
 
+// Der Testeffekt rundet seinen Gain auf 0,01; gewürfelte Werte vergleichen die Tests deshalb gröber.
 static bool close (float a, float b) { return std::abs (a - b) < 0.001f; }
 
 static void pickTest()
@@ -144,6 +147,133 @@ static void pickTest()
         for (int i = 0; i < pool; ++i)
             CHECK (std::count (picked.begin(), picked.end(), i) <= repeats);
     }
+}
+
+static void valueTest()
+{
+    for (auto* name : { "Cutoff", "Dry/Wet Mix", "FX Parameter 3", "1", "Band 1 Active", "FILT1: Bypass", "Rvb Size" })
+        CHECK (isSoundParameter (name));
+    for (auto* name : { "MIDI CC 7|3", "MIDI Ch. 1 Pitchbend", "Bypass", "BYPASS", "GlobalBypass", "ByPass Off/On", "Smooth Bypass", "Power", "Plugin Active",
+                        "Preset Bank", "Bank", "Show tooltips", "GlobalUISize", "Online Update Check", "Band 1 selected", "X (Reserved)", "Start Time Sync", "", " " })
+        CHECK (! isSoundParameter (name));
+
+    juce::Random random (1);
+    const auto range = [&] (const Knob& knob, Stage stage, float strength = 1.0f)
+    {
+        juce::Range<float> r (2.0f, 2.0f);
+        for (int i = 0; i < 3000; ++i)
+        {
+            const auto v = rollValue (knob, strength, stage, random);
+            r = i == 0 ? juce::Range<float> (v, v) : r.getUnionWith (v);
+        }
+        return r;
+    };
+    const auto is = [] (juce::Range<float> r, float low, float high) { return std::abs (r.getStart() - low) < 0.01f && std::abs (r.getEnd() - high) < 0.01f; };
+
+    CHECK (is (range ({ "Cutoff", 0.2f, 0.5f, 0 }, quiet), 0.0f, 1.0f));
+    CHECK (is (range ({ "Output Gain", 0.5f, 0.5f, 0 }, quiet), 0.375f, 0.5f));
+    CHECK (is (range ({ "EarlyLvl", 0.5f, 0.5f, 0 }, wild), 0.375f, 1.0f));
+    CHECK (is (range ({ "Drive", 0.5f, 0.5f, 0 }, quiet), 0.0f, 0.5f));
+    CHECK (is (range ({ "Output Gain", 0.5f, 0.5f, 0 }, chaos), 0.0f, 1.0f));
+    CHECK (is (range ({ "Cutoff", 0.5f, 0.5f, 0 }, wild, 0.1f), 0.45f, 0.55f));
+    CHECK (is (range ({ "Cutoff", 0.3f, 0.5f, 0 }, wild, 0.0f), 0.3f, 0.3f));
+    CHECK (is (range ({ "Band A Solo", 1.0f, 0.0f, 2 }, wild), 0.0f, 0.0f));
+    CHECK (is (range ({ "Band A Solo", 1.0f, 0.0f, 2 }, chaos), 0.0f, 1.0f));
+    CHECK (is (range ({ "Gain", 0.5f, 0.5f, 5 }, quiet), 0.5f, 0.5f));   // Stufen: auch gerundet nie über der Grenze
+    for (int i = 0; i < 500; ++i)
+    {
+        const auto v = rollValue ({ "Mode", 0.0f, 0.0f, 4 }, 1.0f, wild, random) * 3.0f;
+        CHECK (close (v, std::round (v)));
+    }
+}
+
+static void protectionTest()
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("Kumiho Schutz", "");
+    PluginPool pool (folder.getChildFile ("pool.xml"), juce::FileSearchPath (TEST_PLUGIN_DIR), 2);
+    scan (pool);
+    juce::MemoryBlock project;
+    {
+        KumihoProcessor p (pool);
+        p.prepareToPlay (48000.0, 256);
+        setParameter (p, "maxLength", 1.0f);
+        rollAndWait (p);
+        CHECK (p.slots().size() == 1);
+        auto& slot = *p.slots()[0];
+        feed (p, 20);
+        const auto quietGain = level (slot)->getValue();
+        CHECK (quietGain >= 0.374f && quietGain < 0.5f);   // Leise: unter dem Standardwert, aber nicht stumm
+        CHECK (std::abs (feed (p, 1).back() - quietGain * 2.0f) < 0.006f);
+
+        setParameter (p, "stage", 1.0f);   // Stufenwechsel würfelt die Regler neu
+        pump (100);
+        CHECK (! close (level (slot)->getValue(), quietGain));
+        const auto wildGain = level (slot)->getValue();
+        p.rollParameters();
+        CHECK (! close (level (slot)->getValue(), wildGain) && p.status().isNotEmpty());
+
+        level (slot)->setValue (1.0f);   // doppelter Pegel: Leise und Wild begrenzen auf 0 dBFS, Chaos nicht
+        for (auto v : feed (p, 10))
+            CHECK (v <= 1.0f);
+        setParameter (p, "strength", 0.0f);
+        setParameter (p, "stage", 2.0f);
+        pump (100);
+        feed (p, 2);
+        CHECK (close (feed (p, 1).back(), 2.0f));
+        setParameter (p, "stage", 1.0f);
+        pump (100);
+        CHECK (feed (p, 2).back() <= 1.0f);
+
+        // Stumm: dreimal neue Regler, dann übergangen und markiert.
+        level (slot, "Stille")->setValue (1.0f);
+        for (int i = 1; i <= 3; ++i)
+        {
+            CHECK (close (feed (p, 600).back(), 0.0f));   // gut 3 s: Pegel klingt ab, dann eine Sekunde Stille
+            pump (100);
+            CHECK (slot.silenceRetries == i && ! slot.skipped);
+        }
+        feed (p, 600);
+        pump (100);
+        CHECK (slot.skipped && slot.problem == "stumm");
+        CHECK (close (feed (p, 1).back(), 1.0f));
+        p.getStateInformation (project);
+
+        level (slot, "Stille")->setValue (0.0f);   // erneutes Würfeln gibt ihm eine neue Chance
+        setParameter (p, "strength", 100.0f);
+        setParameter (p, "stage", 0.0f);
+        pump (100);
+        CHECK (! slot.skipped && slot.problem.isEmpty());
+        feed (p, 2);
+        CHECK (std::abs (feed (p, 1).back() - level (slot)->getValue() * 2.0f) < 0.006f);
+
+        // Von Hand stumm gestellt, lange nach dem Würfeln: bleibt so.
+        feed (p, 48000 * 11 / 256);
+        level (slot)->setValue (0.0f);
+        feed (p, 800);
+        pump (100);
+        CHECK (close (level (slot)->getValue(), 0.0f) && ! slot.skipped);
+
+        level (slot, "Kaputt")->setValue (1.0f);   // ungültige Werte, danach wieder heil
+        feed (p, 2);
+        pump (100);
+        CHECK (slot.skipped);
+        level (slot, "Kaputt")->setValue (0.0f);
+        p.rollParameters();
+        feed (p, 2);
+        pump (100);
+        CHECK (! slot.skipped && std::abs (feed (p, 1).back() - level (slot)->getValue() * 2.0f) < 0.006f);
+    }
+    {
+        KumihoProcessor p (pool);   // Stufe, Markierung und Regler kommen aus dem Projekt, nichts wird neu gewürfelt
+        p.prepareToPlay (48000.0, 256);
+        p.setStateInformation (project.getData(), (int) project.getSize());
+        const auto before = level (*p.slots()[0])->getValue();
+        pump (200);
+        CHECK ((int) p.apvts.getRawParameterValue ("stage")->load() == 1);
+        CHECK (p.slots()[0]->skipped && p.slots()[0]->problem == "stumm");
+        CHECK (close (level (*p.slots()[0])->getValue(), before));
+    }
+    folder.deleteRecursively();
 }
 
 static void chainTest()
@@ -169,6 +299,7 @@ static void chainTest()
         scan (pool);
         setParameter (p, "maxLength", 9.0f);
         setParameter (p, "maxRepeats", 1.0f);
+        setParameter (p, "strength", 0.0f);   // Regler bleiben auf ihren Startwerten
         rollAndWait (p);
         CHECK (p.slots().size() == 1);   // nur ein Effekt, keine Wiederholung erlaubt
         feed (p, 20);
@@ -192,7 +323,7 @@ static void chainTest()
             CHECK (std::abs (fade[i] - fade[i - 1]) < 0.001f);
 
         // Notbremse: ungültige Werte kommen nie am Ausgang an.
-        level (*p.slots()[0])->setValue (1.0f);
+        level (*p.slots()[0], "Kaputt")->setValue (1.0f);
         for (auto v : feed (p, 5))
             CHECK (close (v, 1.0f));
         pump (100);
@@ -302,8 +433,9 @@ static std::vector<float> values (const Slot& slot)
     return result;
 }
 
-static float noise (Slot& slot, int blocks)
+static float noise (Slot& slot, int blocks, double* loudness = nullptr)
 {
+    double energy = 0.0;
     juce::Random random (1);
     juce::AudioBuffer<float> buffer (2, 512);
     auto peak = 0.0f;
@@ -313,8 +445,11 @@ static float noise (Slot& slot, int blocks)
             for (int i = 0; i < 512; ++i)
                 buffer.setSample (ch, i, random.nextFloat() * 0.5f - 0.25f);
         slot.process (buffer, nullptr);
+        energy += juce::square ((double) buffer.getRMSLevel (0, 0, 512));
         peak = juce::jmax (peak, buffer.getMagnitude (0, 512));
     }
+    if (loudness != nullptr)
+        *loudness = juce::Decibels::gainToDecibels (std::sqrt (energy / blocks));
     return peak;
 }
 
@@ -334,44 +469,97 @@ static void tryEffect (PluginPool& pool, const juce::String& id)
             std::cout << "PROBLEM " << slot->problem << std::endl;
             return;
         }
-        const auto peak = noise (*slot, 100);
-        for (auto* parameter : slot->plugin->getParameters())
-            if (parameter->isAutomatable() && ! parameter->isDiscrete())
-            {
-                parameter->setValue (0.3f);
-                break;
-            }
+        juce::Random random;
+        const auto rolling = juce::Time::getMillisecondCounter();
+        const auto rolled = slot->randomize (wild, 1.0f, random);
+        std::cout << rolled << " gewuerfelt in " << juce::Time::getMillisecondCounter() - rolling << " ms | ";
+        const auto peak = noise (*slot, 200);
         noise (*slot, 10);
         pump (200);
 
         const auto before = values (*slot);
-        auto copy = Slot::load (d, slot->state(), pool, 48000.0, 512);
+        const auto saved = slot->state();
+        auto copy = Slot::load (d, saved, pool, 48000.0, 512);
         noise (*copy, 10);
         pump (200);
         const auto after = values (*copy);
+        auto second = Slot::load (d, copy->state(), pool, 48000.0, 512);   // noch einmal speichern und laden
+        noise (*second, 10);
+        pump (200);
+        const auto again = values (*second);
+        int drift = 0;
+        for (size_t i = 0; i < juce::jmin (after.size(), again.size()); ++i)
+            drift += std::abs (after[i] - again[i]) > 0.01f;
         auto different = before.size() == after.size() ? 0 : -1;
         for (size_t i = 0; different >= 0 && i < before.size(); ++i)
             if (std::abs (before[i] - after[i]) > 0.01f)
             {
                 ++different;
-                std::cout << "[" << slot->plugin->getParameters()[(int) i]->getName (40) << " " << before[i] << " -> " << after[i] << "] ";
+                if (different <= 4)
+                    std::cout << "[" << slot->plugin->getParameters()[(int) i]->getName (40) << " " << before[i] << " -> " << after[i] << "] ";
             }
 
+        double original = 0.0, restored = 0.0;   // klingt der geladene Effekt gleich laut wie das Original?
+        noise (*slot, 300, &original);
+        noise (*copy, 300, &restored);
+        std::cout << "Lautheit " << juce::String (original, 1) << " -> " << juce::String (restored, 1) << " dB | ";
         std::cout << slot->plugin->getTotalNumInputChannels() << "/" << slot->plugin->getTotalNumOutputChannels()
                   << " | Latenz " << slot->plugin->getLatencySamples() << " | Spitze " << peak
-                  << " | Regler " << before.size() << " | abweichend " << different
-                  << (slot->invalidOutput ? " | UNGUELTIG" : "") << std::endl;
+                  << " | Zustand " << (copy->state() == saved ? "gleich" : "anders") << " | Regler " << before.size() << " | abweichend " << different << " | beim zweiten Mal " << drift
+                  << (slot->skipped ? " | UNGUELTIG" : "") << (original < -54.0 ? " | STUMM" : "") << std::endl;
         return;
     }
     std::cout << "nicht gefunden: " << id << std::endl;
 }
 
-static void rollInstalled (PluginPool& pool, const juce::File& folder, int times)
+// Würfelt die Regler eines Effekts sehr oft, während er Ton verarbeitet. Findet Effekte, die das nicht aushalten.
+static void stressEffect (PluginPool& pool, const juce::String& id, int times)
+{
+    for (const auto& d : pool.effects())
+        if (d.createIdentifierString() == id)
+        {
+            auto slot = Slot::load (d, {}, pool, 48000.0, 512);
+            if (slot->plugin == nullptr)
+                return;
+            std::atomic<bool> stop { false };
+            std::thread audio ([&] { while (! stop) { noise (*slot, 1); juce::Thread::sleep (1); } });
+            juce::Random random;
+            int invalid = 0;
+            for (int i = 0; i < times; ++i)
+            {
+                slot->randomize (wild, 1.0f, random);
+                pump (10);
+                invalid += slot->skipped;
+            }
+            stop = true;
+            audio.join();
+            std::cout << "ueberstanden | " << d.name << " | ungueltiger Ton " << invalid << " von " << times << std::endl;
+        }
+}
+
+static void listParameters (PluginPool& pool, const juce::String& id)
+{
+    for (const auto& d : pool.effects())
+        if (d.createIdentifierString() == id)
+        {
+            const auto slot = Slot::load (d, {}, pool, 48000.0, 512);
+            std::cout << "#" << d.name << "\n";
+            if (slot->plugin != nullptr)
+                for (auto* p : slot->plugin->getParameters())
+                    std::cout << "=" << d.name << "|" << p->getName (60) << "|" << p->getValue() << "|" << p->getDefaultValue() << "|" << p->getNumSteps()
+                              << "|" << (p->isAutomatable() ? "auto" : "fest") << "|" << (p == slot->plugin->getBypassParameter() ? "BYPASS" : "")
+                              << "|" << p->getCurrentValueAsText() << "\n";
+        }
+}
+
+static void rollInstalled (PluginPool& pool, const juce::File& folder, int times, int stage, int listening)
 {
     KumihoProcessor p (pool);
     p.prepareToPlay (48000.0, 512);
     setParameter (p, "maxLength", 9.0f);
+    setParameter (p, "stage", (float) (stage - 1));
 
+    std::atomic<float> loudest { 0.0f };
     std::atomic<bool> stop { false };
     std::atomic<int> blocks { 0 }, bad { 0 };
     std::thread audio ([&]
@@ -386,10 +574,11 @@ static void rollInstalled (PluginPool& pool, const juce::File& folder, int times
                     buffer.setSample (ch, i, random.nextFloat() * 0.5f - 0.25f);
             p.processBlock (buffer, midi);
             ++blocks;
+            loudest = juce::jmax (loudest.load(), buffer.getMagnitude (0, 512));
             for (int i = 0; i < 512; ++i)
                 if (! std::isfinite (buffer.getSample (0, i)))
                     ++bad;
-            juce::Thread::sleep (8);
+            juce::Thread::sleep (2);
         }
     });
 
@@ -397,11 +586,23 @@ static void rollInstalled (PluginPool& pool, const juce::File& folder, int times
     {
         const auto start = juce::Time::getMillisecondCounter();
         rollAndWait (p);
-        std::cout << juce::Time::getMillisecondCounter() - start << " ms, Latenz " << p.getLatencySamples() << ": ";
+        const auto loading = juce::Time::getMillisecondCounter() - start;
+        std::cout << "(";   // schon vor dem Anhören nennen, falls es dabei abstürzt
         for (const auto& slot : p.slots())
-            std::cout << slot->description.name << (slot->problem.isEmpty() ? "" : " (!)") << " > ";
+            std::cout << slot->description.name << ", ";
+        std::cout << ")" << std::endl;
+        pump (300);
+        loudest = 0.0f;   // nach der Überblendung neu messen
+        pump (listening);
+        loudest = 0.0f;   // und noch einmal, wenn der Stille-Schutz eingegriffen hat
+        const auto since = blocks.load();
+        pump (listening / 4);
+        std::cout << "[" << blocks - since << " Bloecke] ";
+        std::cout << loading << " ms, Latenz " << p.getLatencySamples() << ", Spitze " << loudest << ": ";
+        for (const auto& slot : p.slots())
+            std::cout << slot->description.name << (slot->problem.isEmpty() ? "" : " (" + slot->problem + ")")
+                      << (slot->silenceRetries > 0 ? " [" + juce::String (slot->silenceRetries) + "x neu]" : "") << " > ";
         std::cout << p.status() << std::endl;
-        pump (500);
     }
     stop = true;
     audio.join();
@@ -427,6 +628,12 @@ static void scanInstalled (PluginPool& pool)
 int main (int argc, char* argv[])
 {
     SetErrorMode (SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);   // bei einem Absturz kein Windows-Fenster
+    if (argc >= 3 && juce::String (argv[1]) != "absturz")
+        juce::SystemStats::setApplicationCrashHandler ([] (void*)   // sagen, in welchem Plugin es war
+        {
+            std::cout << "ABSTURZ\n" << juce::SystemStats::getStackBacktrace() << std::endl;
+            TerminateProcess (GetCurrentProcess(), 139);
+        });
     const juce::ScopedJuceInitialiser_GUI juceRuntime;
 
     if (argc >= 3)
@@ -438,7 +645,9 @@ int main (int argc, char* argv[])
 
         if (mode == "scan")                        scanInstalled (pool);
         else if (mode == "effekt" && argc == 4)    tryEffect (pool, juce::String::fromUTF8 (argv[3]));
-        else if (mode == "wuerfeln" && argc == 4)  rollInstalled (pool, folder, juce::String (argv[3]).getIntValue());
+        else if (mode == "regler" && argc == 4)    listParameters (pool, juce::String::fromUTF8 (argv[3]));
+        else if (mode == "stress" && argc == 5)    stressEffect (pool, juce::String::fromUTF8 (argv[3]), juce::String (argv[4]).getIntValue());
+        else if (mode == "wuerfeln" && argc == 6)  rollInstalled (pool, folder, juce::String (argv[3]).getIntValue(), juce::String (argv[4]).getIntValue(), juce::String (argv[5]).getIntValue());
         else if (mode == "absturz")                Slot::load (crashingPlugin(), {}, pool, 48000.0, 256);
         else                                       return 2;
 
@@ -448,7 +657,9 @@ int main (int argc, char* argv[])
 
     selfTest();
     pickTest();
+    valueTest();
     chainTest();
+    protectionTest();
     crashTest();
     std::cout << (failures == 0 ? "Alle Tests bestanden\n" : "Tests fehlgeschlagen\n");
     return failures == 0 ? 0 : 1;

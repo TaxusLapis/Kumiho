@@ -2,7 +2,7 @@
 
 VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Effekten würfelt. Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselbe mit Ableton-Werkseffekten macht.
 
-**Stand: Schritt 2 von 5.** Kumiho würfelt Ketten, lädt sie und speichert sie im Projekt. Die Regler der Effekte stehen noch auf ihren Startwerten, gewürfelt werden sie ab Schritt 3. Der ganze Plan steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
+**Stand: Schritt 3 von 5.** Kumiho würfelt Ketten und ihre Regler, lädt sie und speichert sie im Projekt. Fixierung, Bypass, Timer und Automation fehlen noch. Der ganze Plan steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
 
 ## Benutzen
 
@@ -10,6 +10,17 @@ VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Ef
 2. Unter **Effekte** auf **Effekte scannen** klicken. Der erste Scan dauert je nach Sammlung ein paar Minuten, spätere prüfen nur neue und geänderte Dateien.
 3. Effekte abwählen, die nie gewürfelt werden sollen. **Alle an** und **Alle aus** wirken auf die Liste, die gerade zu sehen ist, also auch auf Suchergebnisse.
 4. Unter **Kette** die höchste Anzahl einstellen und **Kette würfeln**. Die alte Kette spielt weiter, bis die neue geladen ist. Ein Klick auf einen Platz öffnet das Fenster des Effekts.
+
+| Bedienelement | Wirkung |
+|---|---|
+| Kette würfeln | neue Effekte mit neuen Reglern |
+| Nur Regler würfeln | gleiche Effekte, neue Regler |
+| Stärke | 100 % = komplett neu, weniger = Variation um die aktuellen Werte |
+| Leise (Panda) | Regler, die laut machen, bleiben beim Standardwert oder darunter; Limiter an |
+| Wild (Moo Deng) | voll zufällig, Limiter an |
+| Chaos (Mandrake) | voll zufällig, **ohne Limiter: Lautstärke vorher herunterdrehen!** |
+
+Ein Wechsel der Stufe würfelt die Regler neu. In *Leise* und *Wild* bekommt ein Effekt, der den Ton verschluckt, bis zu dreimal neue Regler. Hilft das nicht, wird er übergangen und mit „stumm“ markiert. Das nächste Würfeln gibt ihm eine neue Chance.
 
 Unter **Gesperrt** stehen Dateien, die beim Öffnen abstürzen, 60 Sekunden nicht antworten oder keine lesbaren VST3s sind, dazu Effekte, die sich nicht laden ließen. Stürzt die DAW beim Laden eines Effekts ab, sperrt Kumiho ihn beim nächsten Start.
 

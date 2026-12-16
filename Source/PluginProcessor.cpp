@@ -5,7 +5,9 @@ namespace
     juce::AudioProcessorValueTreeState::ParameterLayout parameters()
     {
         return { std::make_unique<juce::AudioParameterInt> (juce::ParameterID ("maxLength", 1), juce::String::fromUTF8 ("Länge max"), 1, KumihoProcessor::maxSlots, 4),
-                 std::make_unique<juce::AudioParameterInt> (juce::ParameterID ("maxRepeats", 1), "Wiederholungen max", 1, KumihoProcessor::maxSlots, 1) };
+                 std::make_unique<juce::AudioParameterInt> (juce::ParameterID ("maxRepeats", 1), "Wiederholungen max", 1, KumihoProcessor::maxSlots, 1),
+                 std::make_unique<juce::AudioParameterInt> (juce::ParameterID ("strength", 1), juce::String::fromUTF8 ("Stärke"), 0, 100, 100),
+                 std::make_unique<juce::AudioParameterChoice> (juce::ParameterID ("stage", 1), "Wildheit", juce::StringArray { "Leise", "Wild", "Chaos" }, 0) };
     }
 }
 
@@ -16,13 +18,15 @@ juce::AudioProcessor::BusesProperties KumihoProcessor::stereoBuses()
 }
 
 KumihoProcessor::KumihoProcessor()
-    : AudioProcessor (stereoBuses()), sharedPool (std::in_place), pool (**sharedPool), apvts (*this, nullptr, "PARAMETER", parameters())
+    : AudioProcessor (stereoBuses()), sharedPool (std::in_place), pool (**sharedPool), apvts (*this, nullptr, "PARAMETER", parameters()),
+      stageValue (apvts.getRawParameterValue ("stage"))
 {
     startTimerHz (30);
 }
 
 KumihoProcessor::KumihoProcessor (PluginPool& p)
-    : AudioProcessor (stereoBuses()), pool (p), apvts (*this, nullptr, "PARAMETER", parameters())
+    : AudioProcessor (stereoBuses()), pool (p), apvts (*this, nullptr, "PARAMETER", parameters()),
+      stageValue (apvts.getRawParameterValue ("stage"))
 {
     startTimerHz (30);
 }
@@ -57,7 +61,25 @@ void KumihoProcessor::roll()
             waiting.push_back (effects[(size_t) i]);
         message.clear();
         building = std::make_unique<Chain>();
+        rolledStage = stage();
     }
+    sendChangeMessage();
+}
+
+void KumihoProcessor::rollParameters()
+{
+    if (isLoading() || busy)
+        return;
+
+    rolledStage = stage();
+    int count = 0;
+    for (auto& slot : playing->slots)
+    {
+        slot->silenceRetries = 0;
+        count += slot->randomize (rolledStage, strength(), random);
+    }
+    if (! playing->slots.empty())
+        message = juce::String (count) + juce::String::fromUTF8 (" Regler neu gewürfelt");
     sendChangeMessage();
 }
 
@@ -73,7 +95,10 @@ void KumihoProcessor::timerCallback()
     if (busy)
         return;
 
-    const juce::ScopedValueSetter<bool> guard (busy, true);
+    if (! isLoading() && stage() != rolledStage)
+        rollParameters();
+
+    const juce::ScopedValueSetter<bool> loading (busy, true);
 
     if (! playing->ready)
         playing->prepare (rate, blockSize);
@@ -92,14 +117,30 @@ void KumihoProcessor::timerCallback()
         }
     }
 
-    for (const auto& slot : playing->slots)
-        if (slot->invalidOutput && slot->problem.isEmpty())
-        {
-            slot->problem = juce::String::fromUTF8 ("ungültiger Ton");
-            sendChangeMessage();
-        }
-
+    guard();
     updateLatency();
+}
+
+// Markiert Effekte mit ungültigem Ton. Stumme bekommen dreimal neue Regler, danach werden sie übergangen.
+void KumihoProcessor::guard()
+{
+    for (auto& slot : playing->slots)
+    {
+        if (slot->skipped)
+        {
+            if (slot->problem.isNotEmpty())
+                continue;
+            slot->skip (juce::String::fromUTF8 ("ungültiger Ton"));
+        }
+        else if (stage() == chaos || ! slot->isSilent() || slot->hasWindow())   // bei offenem Fenster hat der Nutzer das Wort
+            continue;
+        else if (slot->silenceRetries++ < 3)
+            slot->randomize (stage(), 1.0f, random);
+        else
+            slot->skip ("stumm");
+
+        sendChangeMessage();
+    }
 }
 
 // Ein Effekt pro Aufruf, damit die Oberfläche der DAW dazwischen reagieren kann.
@@ -112,7 +153,10 @@ void KumihoProcessor::loadNext()
 
         waiting.erase (waiting.begin());
         if (slot->plugin != nullptr)
+        {
+            slot->randomize (rolledStage, strength(), random);
             building->slots.push_back (std::move (slot));
+        }
         else
         {
             pool.block (next, slot->problem);
@@ -179,6 +223,35 @@ void KumihoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 {
     const juce::ScopedNoDenormals noDenormals;
     const juce::ScopedLock sl (getCallbackLock());
+
+    if (playing->slots.empty() && fadingOut == nullptr)
+        return;
+
+    processChains (buffer);
+    if (stage() != chaos)
+        limit (buffer);
+}
+
+// Hält Spitzen bei höchstens 0 dBFS. Sofort beim Anstieg, deshalb ohne Latenz; darunter bleibt der Ton unberührt.
+void KumihoProcessor::limit (juce::AudioBuffer<float>& buffer)
+{
+    const auto release = (float) std::exp (-1.0 / (0.1 * rate));
+    auto* left = buffer.getWritePointer (0);
+    auto* right = buffer.getWritePointer (1);
+
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+    {
+        const auto peak = juce::jmax (std::abs (left[i]), std::abs (right[i]));
+        limiterGain = 1.0f - (1.0f - limiterGain) * release;
+        if (peak * limiterGain > 1.0f)
+            limiterGain = 1.0f / peak;
+        left[i]  = juce::jlimit (-1.0f, 1.0f, left[i] * limiterGain);
+        right[i] = juce::jlimit (-1.0f, 1.0f, right[i] * limiterGain);
+    }
+}
+
+void KumihoProcessor::processChains (juce::AudioBuffer<float>& buffer)
+{
     const auto samples = buffer.getNumSamples();
     const auto length = fadeLength.load();
 
@@ -224,6 +297,8 @@ void KumihoProcessor::getStateInformation (juce::MemoryBlock& data)
     {
         auto* e = xml.createNewChildElement ("SLOT");
         e->setAttribute ("state", slot->state().toBase64Encoding());
+        if (slot->skipped)
+            e->setAttribute ("skipped", slot->problem);
         e->addChildElement (slot->description.createXml().release());
     }
     copyXmlToBinary (xml, data);
@@ -254,6 +329,7 @@ void KumihoProcessor::restore()
 
     if (auto* values = xml->getChildByName (apvts.state.getType()))
         apvts.replaceState (juce::ValueTree::fromXml (*values));
+    rolledStage = stage();   // das Projekt bringt seine Regler mit, nichts neu würfeln
 
     auto chain = std::make_unique<Chain>();
     for (auto* e : xml->getChildWithTagNameIterator ("SLOT"))
@@ -262,7 +338,11 @@ void KumihoProcessor::restore()
         juce::MemoryBlock state;
         if ((int) chain->slots.size() < maxSlots && e->getFirstChildElement() != nullptr
             && description.loadFromXml (*e->getFirstChildElement()) && state.fromBase64Encoding (e->getStringAttribute ("state")))
+        {
             chain->slots.push_back (Slot::load (description, state, pool, rate, blockSize));
+            if (const auto reason = e->getStringAttribute ("skipped"); reason.isNotEmpty() && chain->slots.back()->plugin != nullptr)
+                chain->slots.back()->skip (reason);
+        }
     }
     restoring.reset();
     install (std::move (chain));

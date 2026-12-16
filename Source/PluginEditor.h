@@ -17,7 +17,20 @@ private:
     juce::String name, problem;
 };
 
-// Kettenleiste mit neun Plätzen, Würfelknopf und Grenzen.
+// Eine Wildheitsstufe. Die gewählte zeigt ihr wütendes Bild.
+class StageButton final : public juce::Button
+{
+public:
+    StageButton (const juce::String& name, const juce::Image& calmImage, const juce::Image& threatImage)
+        : Button (name), calm (calmImage), threat (threatImage) {}
+
+private:
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+
+    const juce::Image calm, threat;
+};
+
+// Kettenleiste mit neun Plätzen, Würfelknöpfe, Wildheit und Grenzen.
 class ChainView final : public juce::Component,
                         private juce::ChangeListener
 {
@@ -34,10 +47,12 @@ private:
 
     KumihoProcessor& processor;
     juce::OwnedArray<SlotButton> buttons;
-    juce::TextButton rollButton;
-    juce::Slider maxLength, maxRepeats;
-    juce::AudioProcessorValueTreeState::SliderAttachment lengthAttachment, repeatsAttachment;
-    juce::Label lengthLabel, repeatsLabel, status;
+    juce::OwnedArray<StageButton> stages;
+    juce::ParameterAttachment stageAttachment;
+    juce::TextButton rollButton, parametersButton;
+    juce::Slider maxLength, maxRepeats, strength;
+    juce::AudioProcessorValueTreeState::SliderAttachment lengthAttachment, repeatsAttachment, strengthAttachment;
+    juce::Label lengthLabel, repeatsLabel, strengthLabel, status;
 };
 
 class KumihoEditor final : public juce::AudioProcessorEditor
