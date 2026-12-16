@@ -49,7 +49,7 @@ Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselb
 
 ## Reihenfolge
 
-Nach jedem Schritt gibt es etwas zum Ausprobieren. Alle fünf Schritte sind gebaut; der Test in Ableton steht noch aus.
+Nach jedem Schritt gibt es etwas zum Ausprobieren. Alle fünf Schritte sind gebaut. Test in Ableton am 16.12.2026 bestanden: Klang und Originalfenster, Bypass ohne Knacksen, Timer im Takt, gleicher Klang nach dem Neuladen des Sets.
 
 1. **Scan und Pool** (K1, K2) in der Standalone-Version. *Fertig, wenn* alle installierten VST3s gescannt sind und ein absichtlich abstürzendes Test-Plugin nur auf der Sperrliste landet.
 2. **Kette** (K3, K4, K8, K11, K13, K15). *Fertig, wenn* eine gewürfelte Kette in Ableton klingt und nach Speichern und Neuladen des Sets gleich ist.
