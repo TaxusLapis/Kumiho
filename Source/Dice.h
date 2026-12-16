@@ -5,8 +5,14 @@
 // Reine Würfel-Logik, übertragen aus core.js von Sirens.
 enum Stage { quiet = 1, wild = 2, chaos = 3 };
 
-// Zieht n Plätze aus „poolSize“ Effekten (als Nummern), keinen Effekt öfter als maxRepeats-mal.
-std::vector<int> pickEffects (int poolSize, int n, int maxRepeats, juce::Random&);
+// Zieht n Effekte (als Nummern), keinen öfter als maxRepeats-mal. used = wie oft jeder Effekt schon vorkommt.
+std::vector<int> pickEffects (std::vector<int> used, int n, int maxRepeats, juce::Random&);
+
+// Fixierung eines Effekts beim Würfeln der Kette.
+enum Lock { unlocked = 0, inPlace = 1, atStart = 2, atEnd = 3 };
+
+// Reihenfolge der neuen Kette: Nummer des alten Platzes für jeden fixierten Effekt, -1 für jeden neuen.
+std::vector<int> planLayout (const std::vector<Lock>& old, int newEffects);
 
 // Klangregler ja; Hauptschalter, Presetwahl, MIDI-Controller und Einstellungen der Oberfläche nein.
 bool isSoundParameter (const juce::String& name);

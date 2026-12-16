@@ -14,6 +14,23 @@ struct Envelope
     float level = 0.0f;
 };
 
+// Bypass ohne Knacksen und ohne Zeitversatz: blendet in 20 ms auf das Eingangssignal über,
+// verzögert um die Latenz des umgangenen Teils. Nur für den Audio-Thread.
+class DryWet
+{
+public:
+    void prepare (double sampleRate, int blockSize);
+    void push (const juce::AudioBuffer<float>& input);                          // vor der Verarbeitung
+    void mix (juce::AudioBuffer<float>& processed, int latency, bool dry);      // danach
+    void cut() { wet = 0.0f; }                                                  // sofort trocken
+    bool isDry() const { return wet == 0.0f; }
+
+private:
+    juce::AudioBuffer<float> ring;   // shortcut: höchstens 1 s Latenz; größer machen, falls ein Effekt mehr meldet
+    int write = 0;
+    float wet = -1.0f, step = 0.001f;   // -1: springt beim ersten Block direkt auf den richtigen Wert
+};
+
 // Ein Platz der Kette: ein geladener Effekt oder, wenn er fehlt, seine aufbewahrten Daten.
 // Alles außer process() läuft auf dem Message-Thread; VST3-Effekte verlangen das.
 class Slot
@@ -40,12 +57,13 @@ public:
     void skip (const juce::String& reason);
 
     void prepare (double sampleRate, int blockSize);
-    void process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead*);
+    void process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead*, bool bypassed = false);
     // Nach process(): liefert den Pegel hinter diesem Platz. before = Pegel davor, chainInput = Pegel ganz vorn.
     float watch (const juce::AudioBuffer<float>& stereo, float before, float chainInput);
 
     juce::PluginDescription description;
     juce::String problem;
+    Lock lock = unlocked;
     std::unique_ptr<juce::AudioPluginInstance> plugin;   // leer, wenn es ein Problem gibt
     std::atomic<bool> skipped { false };                 // ungültige Werte geliefert oder stumm: leitet durch
 
@@ -56,14 +74,18 @@ private:
     double rate = 44100.0;
     std::atomic<int> silentSamples { 0 }, watchedSamples { 0 };
     Envelope output;
+    DryWet bypass;
     std::unique_ptr<juce::DocumentWindow> window;   // nach plugin: wird vor ihm abgebaut
 };
 
 class Chain
 {
 public:
+    static constexpr int maxSlots = 9;
+    using BypassFlags = std::array<const std::atomic<float>*, maxSlots>;   // je Platz, 1 = umgangen
+
     void prepare (double sampleRate, int blockSize);
-    void process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead*);
+    void process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead*, const BypassFlags&);
     int latency() const;
 
     std::vector<std::unique_ptr<Slot>> slots;

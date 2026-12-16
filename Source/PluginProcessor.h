@@ -6,17 +6,19 @@
 // Lädt gewürfelte Ketten, blendet sie über, speichert sie im Projekt. Meldet Änderungen an die Oberfläche.
 class KumihoProcessor final : public juce::AudioProcessor,
                               public juce::ChangeBroadcaster,
-                              private juce::Timer
+                              private juce::Timer,
+                              private juce::AudioProcessorValueTreeState::Listener
 {
 public:
-    static constexpr int maxSlots = 9;
+    static constexpr int maxSlots = Chain::maxSlots;
 
     KumihoProcessor();                      // gemeinsame Effektliste aller Instanzen
-    explicit KumihoProcessor (PluginPool&);   // eigene Liste, für Tests
+    explicit KumihoProcessor (PluginPool& ownPool) : KumihoProcessor (&ownPool) {}   // eigene Liste, für Tests
     ~KumihoProcessor() override;
 
     void roll();
     void rollParameters();
+    void setLock (int slot, Lock);
     bool isLoading() const { return building != nullptr; }
     juce::String status() const;
     const std::vector<std::unique_ptr<Slot>>& slots() const { return playing->slots; }   // nur Message-Thread
@@ -26,6 +28,9 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
     bool isBusesLayoutSupported (const BusesLayout&) const override;
+
+    // Der Bypass der DAW ist derselbe wie „Bypass gesamt“.
+    juce::AudioProcessorParameter* getBypassParameter() const override { return apvts.getParameter ("bypass"); }
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -45,6 +50,7 @@ public:
     void setStateInformation (const void*, int) override;
 
 private:
+    explicit KumihoProcessor (PluginPool* ownPool);   // nullptr = gemeinsame Liste
     std::optional<juce::SharedResourcePointer<PluginPool>> sharedPool;
 
 public:
@@ -54,8 +60,13 @@ public:
 private:
     static BusesProperties stereoBuses();
     void timerCallback() override;
+    void parameterChanged (const juce::String& id, float value) override;
+    bool timerStep();
+    void countBars();
+    void projectChanged();
     void loadNext();
     void restore();
+    void finishRoll();
     void install (std::unique_ptr<Chain>);
     void guard();
     Stage stage() const { return (Stage) (1 + (int) stageValue->load()); }
@@ -66,14 +77,29 @@ private:
     void closeWindows();
 
     const std::atomic<float>* const stageValue;
+    const std::atomic<float>* const bypassValue;
+    const std::atomic<float>* const timerOn;
+    const std::atomic<float>* const timerUnit;    // 0 = Takte, 1 = Sekunden
+    const std::atomic<float>* const timerCount;
+    Chain::BypassFlags slotBypass;
+    DryWet totalBypass;
+
+    std::atomic<bool> rollDue { false }, parametersDue { false };   // per Automation ausgelöst
+    juce::uint32 lastTick = 0;                                      // Timer in Sekunden
+    std::atomic<bool> barsDue { false };                            // Timer in Takten, gezählt im Audio-Thread:
+    std::optional<double> lastPosition;
+    int barsPassed = 0;
     Stage rolledStage = quiet;   // Stufe, mit der zuletzt gewürfelt wurde; weicht sie ab, würfelt der Timer neu
     juce::Random random;
     juce::String message;
     bool busy = false;   // ein Effekt lädt gerade; Lizenzfenster können dabei Nachrichten durchlassen
 
     // Die neue Kette entsteht hier Effekt für Effekt, während die alte weiterspielt.
+    // from = alter Platz eines fixierten Effekts, -1 = neu gewürfelt.
+    struct Next { juce::PluginDescription description; int from; };
     std::unique_ptr<Chain> building;
-    std::vector<juce::PluginDescription> waiting;
+    std::vector<Next> waiting;
+    std::vector<int> origins;   // „from“ zu jedem Platz in building
 
     // Getauscht wird nur auf dem Message-Thread unter getCallbackLock().
     std::unique_ptr<Chain> playing { std::make_unique<Chain>() }, fadingOut;

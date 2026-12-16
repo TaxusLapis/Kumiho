@@ -2,7 +2,7 @@
 
 VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Effekten würfelt. Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselbe mit Ableton-Werkseffekten macht.
 
-**Stand: Schritt 3 von 5.** Kumiho würfelt Ketten und ihre Regler, lädt sie und speichert sie im Projekt. Fixierung, Bypass, Timer und Automation fehlen noch. Der ganze Plan steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
+**Stand: Schritt 4 von 5.** Alle geplanten Funktionen sind da. Es fehlen der Feinschliff der Oberfläche und der fertige Build im Ordner `release`. Der ganze Plan steht in der [SPEZIFIKATION.md](SPEZIFIKATION.md).
 
 ## Benutzen
 
@@ -16,11 +16,17 @@ VST3-Effekt für Windows, der zufällige Ketten aus deinen installierten VST3-Ef
 | Kette würfeln | neue Effekte mit neuen Reglern |
 | Nur Regler würfeln | gleiche Effekte, neue Regler |
 | Stärke | 100 % = komplett neu, weniger = Variation um die aktuellen Werte |
+| Umgehen | nur diesen Platz umgehen; der Bypass gehört zum Platz, bei einem fixierten Effekt wandert er mit |
+| frei / Ort / Anfang / Ende | Fixierung, jeder Klick schaltet weiter. Fixierte Effekte bleiben beim Würfeln samt Reglern erhalten und zählen bei „Effekte höchstens“ mit |
+| Alles umgehen | die ganze Kette umgehen, auch über den Bypass der DAW |
+| Timer | würfelt von selbst: die Kette oder nur die Regler, alle 1 bis 64 Takte oder Sekunden. Takte zählen nur während der Wiedergabe |
 | Leise (Panda) | Regler, die laut machen, bleiben beim Standardwert oder darunter; Limiter an |
 | Wild (Moo Deng) | voll zufällig, Limiter an |
 | Chaos (Mandrake) | voll zufällig, **ohne Limiter: Lautstärke vorher herunterdrehen!** |
 
 Ein Wechsel der Stufe würfelt die Regler neu. In *Leise* und *Wild* bekommt ein Effekt, der den Ton verschluckt, bis zu dreimal neue Regler. Hilft das nicht, wird er übergangen und mit „stumm“ markiert. Das nächste Würfeln gibt ihm eine neue Chance.
+
+**Automation:** In der DAW lassen sich alle Einstellungen automatisieren, dazu *Kette würfeln* und *Regler würfeln*. Diese beiden sind Schalter: Jeder Wechsel auf „An“ würfelt einmal, davor muss der Schalter wieder auf „Aus“ stehen.
 
 Unter **Gesperrt** stehen Dateien, die beim Öffnen abstürzen, 60 Sekunden nicht antworten oder keine lesbaren VST3s sind, dazu Effekte, die sich nicht laden ließen. Stürzt die DAW beim Laden eines Effekts ab, sperrt Kumiho ihn beim nächsten Start.
 

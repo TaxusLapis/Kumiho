@@ -17,4 +17,22 @@ namespace look
         b.setColour (juce::TextButton::textColourOffId, text);
         b.setColour (juce::TextButton::textColourOnId, background);
     }
+
+    inline void style (juce::ComboBox& b)
+    {
+        b.setColour (juce::ComboBox::backgroundColourId, panel);
+        b.setColour (juce::ComboBox::textColourId, text);
+        b.setColour (juce::ComboBox::arrowColourId, faint);
+    }
+
+    inline void style (juce::Slider& s)
+    {
+        s.setSliderStyle (juce::Slider::LinearHorizontal);
+        s.setTextBoxStyle (juce::Slider::TextBoxRight, false, 36, 24);
+        s.setColour (juce::Slider::trackColourId, fox);
+        s.setColour (juce::Slider::backgroundColourId, panel);
+        s.setColour (juce::Slider::thumbColourId, text);
+        s.setColour (juce::Slider::textBoxTextColourId, text);
+        s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    }
 }

@@ -1,20 +1,45 @@
 #include "Dice.h"
-#include <numeric>
 #include <regex>
 
-std::vector<int> pickEffects (int poolSize, int n, int maxRepeats, juce::Random& random)
+std::vector<int> pickEffects (std::vector<int> used, int n, int maxRepeats, juce::Random& random)
 {
-    std::vector<int> counts ((size_t) poolSize), free ((size_t) poolSize), result;
-    std::iota (free.begin(), free.end(), 0);
+    std::vector<int> free, result;
+    for (int i = 0; i < (int) used.size(); ++i)
+        if (used[(size_t) i] < maxRepeats)
+            free.push_back (i);
 
     while ((int) result.size() < n && ! free.empty())   // Pool erschöpft: Kette wird kürzer
     {
         const auto at = random.nextInt ((int) free.size());
         const auto effect = free[(size_t) at];
         result.push_back (effect);
-        if (++counts[(size_t) effect] >= maxRepeats)
+        if (++used[(size_t) effect] >= maxRepeats)
             free.erase (free.begin() + at);
     }
+    return result;
+}
+
+std::vector<int> planLayout (const std::vector<Lock>& old, int newEffects)
+{
+    std::vector<int> starts, places, ends;
+    for (int i = 0; i < (int) old.size(); ++i)
+        if (const auto lock = old[(size_t) i]; lock != unlocked)
+            (lock == atStart ? starts : lock == atEnd ? ends : places).push_back (i);
+
+    // „Ort“ hält den alten Platz, soweit die neue Länge es zulässt, und wahrt die Reihenfolge.
+    std::vector<int> middle (places.size() + (size_t) newEffects, -1);
+    int previous = -1;
+    for (int i = 0; i < (int) places.size(); ++i)
+    {
+        auto at = juce::jmax (places[(size_t) i] - (int) starts.size(), previous + 1);
+        at = juce::jmin (at, (int) middle.size() - ((int) places.size() - i));
+        middle[(size_t) at] = places[(size_t) i];
+        previous = at;
+    }
+
+    auto result = starts;
+    result.insert (result.end(), middle.begin(), middle.end());
+    result.insert (result.end(), ends.begin(), ends.end());
     return result;
 }
 

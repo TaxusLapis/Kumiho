@@ -28,10 +28,10 @@ Schwesterprojekt von [Sirens](https://github.com/TaxusLapis/Sirens), das dasselb
   3. *Chaos* (Mandrake): voll zufällig, ohne Limiter.
 - **K7 Stille** (nur Leise und Wild): In beiden Stufen fallen Pegel-Regler höchstens ein Viertel des Wegs unter ihren Standardwert, und Mute, Solo und Kill bleiben auf ihrem Standardwert. Drückt ein Effekt den Ton eine Sekunde lang unter 1 % (−40 dB) dessen, was vorn in die Kette geht, würfelt Kumiho seine Parameter neu, höchstens dreimal. Danach geht er auf Bypass und wird markiert. Der Schutz beobachtet jeden Effekt nur 10 Sekunden lang nach dem Würfeln und nicht bei offenem Fenster, damit er keine Einstellungen von Hand überschreibt.
 - **K8 Notbremse** (alle Stufen): Liefert ein Effekt ungültige Werte (NaN, unendlich), wird er sofort auf Bypass gesetzt und markiert.
-- **K9 Fixierung:** je Effekt *frei*, *Ort*, *Anfang* oder *Ende*, mit den Regeln aus Sirens. Fixierte Effekte behalten beim Würfeln ihre Parameter.
-- **K10 Bypass:** je Platz und für die ganze Kette, ohne Knacksen und ohne Zeitversatz.
+- **K9 Fixierung:** je Effekt *frei*, *Ort*, *Anfang* oder *Ende*, mit den Regeln aus Sirens. Fixierte Effekte behalten beim Würfeln ihre Parameter und zählen bei X und W mit. Sind alle Plätze fixiert, bleibt die Kette und Kumiho sagt, warum.
+- **K10 Bypass:** je Platz und für die ganze Kette, ohne Knacksen und ohne Zeitversatz: 20 ms Überblendung auf das Eingangssignal, verzögert um die gemeldete Latenz. Umgangene Effekte rechnen weiter, und die Latenz von Kumiho bleibt gleich. Der Bypass gehört zum Platz; mit einem fixierten Effekt wandert er mit.
 - **K11 Originalfenster:** Ein Klick öffnet die Oberfläche des Herstellers. Effekte ohne eigene Oberfläche bekommen eine einfache Reglerliste.
-- **K12 Timer:** alle N Takte (während der Wiedergabe) oder N Sekunden, umschaltbar zwischen *Kette* und *Nur Parameter*. Lädt noch eine Kette, fällt der Schritt aus.
+- **K12 Timer:** alle N Takte (während der Wiedergabe) oder N Sekunden, umschaltbar zwischen *Kette* und *Nur Parameter*. Lädt noch eine Kette, fällt der Schritt aus. Ein Rücksprung in einer Schleife zählt als Taktwechsel.
 - **K13 Speichern:** Das Ableton-Set merkt sich Kette, Einstellungen jedes Effekts, Fixierungen und Bypass. Fehlt ein Effekt beim Laden, bleibt sein Platz als „fehlt“ markiert und leitet den Ton durch; seine Daten gehen nicht verloren.
 - **K14 Automation in Live:** Kette würfeln, Parameter würfeln, Stärke, Wildheit, Bypass gesamt und Bypass je Platz (1–9).
 - **K15 Latenz:** Kumiho meldet Live die Summe der Latenzen aller Effekte.
@@ -63,6 +63,8 @@ Nach jedem Schritt gibt es etwas zum Ausprobieren.
 - **Würfeln kann Fehler in Effekten auslösen:** Von 79 installierten Effekten hielten 78 einem Belastungstest stand (300-mal Regler würfeln bei laufendem Ton). `Crystalline` stürzt ab, sobald sich „Start Time Sync“ während der Wiedergabe ändert; Kumiho würfelt diesen Regler deshalb nie.
 - **Stocken beim Laden:** JUCE erzeugt VST3-Effekte auf dem Thread der Bedienoberfläche. Der Ton läuft weiter, aber das Fenster von Live kann je Effekt kurz stehen bleiben. Kumiho lädt deshalb einen Effekt nach dem anderen und nicht alle am Stück.
 - **Latenzwechsel:** Ändert sich die Latenz der Kette, gleicht Live neu ab. Das kann kurz hörbar sein.
+- **Fixierte Effekte laden beim Würfeln neu:** Die alte Kette spielt bis zur Überblendung weiter, deshalb entsteht eine Kopie aus dem gespeicherten Zustand. Hallfahnen reißen ab, ein offenes Fenster schließt sich, und was der Effekt nicht speichert, geht verloren.
+- **Bypass und Latenz:** Der Ausgleich vertraut auf die Latenz, die der Effekt meldet, bis höchstens eine Sekunde.
 - **Kopierschutz:** Nicht freigeschaltete Plugins können beim Scan oder Laden Fenster öffnen. Solche Plugins am besten im Pool abwählen.
 - **Schutz nach Namen:** Ob ein Regler laut macht, erkennt Kumiho nur an seinem Namen. Verlässlich ist in *Leise* und *Wild* der Limiter, in *Chaos* nichts. Der Limiter greift sofort und ohne Latenz bei 0 dBFS; darunter lässt er den Ton unverändert.
 - **Speichern hängt vom Effekt ab:** Kumiho sichert, was der Effekt selbst als Zustand liefert. `bx_rockrack V3 Player` zum Beispiel vergisst dabei seinen Regler „Master Out“.

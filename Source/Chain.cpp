@@ -41,6 +41,49 @@ namespace
     }
 }
 
+void DryWet::prepare (double sampleRate, int blockSize)
+{
+    ring.setSize (2, (int) sampleRate + blockSize);
+    ring.clear();
+    write = 0;
+    wet = -1.0f;
+    step = (float) (1.0 / (0.02 * sampleRate));
+}
+
+void DryWet::push (const juce::AudioBuffer<float>& input)
+{
+    const auto size = ring.getNumSamples();
+    for (int i = 0; i < input.getNumSamples(); ++i)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            ring.setSample (ch, write, input.getSample (ch, i));
+        write = (write + 1) % size;
+    }
+}
+
+void DryWet::mix (juce::AudioBuffer<float>& processed, int latency, bool dry)
+{
+    const auto target = dry ? 0.0f : 1.0f;
+    if (wet < 0.0f)
+        wet = target;
+    if (wet == 1.0f && ! dry)
+        return;
+
+    const auto size = ring.getNumSamples(), samples = processed.getNumSamples();
+    auto read = (write - samples - juce::jlimit (0, size - samples, latency) + 2 * size) % size;
+    for (int i = 0; i < samples; ++i)
+    {
+        wet = dry ? juce::jmax (0.0f, wet - step) : juce::jmin (1.0f, wet + step);
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            const auto original = ring.getSample (ch, read);
+            // Bei wet = 0 nicht rechnen: der Effekt könnte ungültige Werte geliefert haben.
+            processed.setSample (ch, i, wet == 0.0f ? original : original + (processed.getSample (ch, i) - original) * wet);
+        }
+        read = (read + 1) % size;
+    }
+}
+
 std::unique_ptr<Slot> Slot::load (const juce::PluginDescription& wanted, const juce::MemoryBlock& state,
                                   PluginPool& pool, double sampleRate, int blockSize)
 {
@@ -103,6 +146,7 @@ void Slot::prepare (double sampleRate, int blockSize)
     rate = sampleRate;
     plugin->prepareToPlay (sampleRate, blockSize);
     work.setSize (juce::jmax (2, plugin->getTotalNumInputChannels(), plugin->getTotalNumOutputChannels()), blockSize);
+    bypass.prepare (sampleRate, blockSize);
 }
 
 int Slot::randomize (Stage stage, float strength, juce::Random& random)
@@ -141,12 +185,20 @@ void Slot::skip (const juce::String& reason)
     skipped = true;
 }
 
-void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playHead)
+// Umgangene Effekte rechnen weiter, damit beim Einschalten kein alter Rest erklingt.
+void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playHead, bool bypassed)
 {
-    if (plugin == nullptr || skipped)
+    if (plugin == nullptr)
         return;
 
     const auto samples = stereo.getNumSamples();
+    bypass.push (stereo);
+    if (skipped && bypass.isDry())
+    {
+        bypass.mix (stereo, plugin->getLatencySamples(), true);
+        return;
+    }
+
     juce::AudioBuffer<float> block (work.getArrayOfWritePointers(), work.getNumChannels(), samples);
     for (int ch = 0; ch < block.getNumChannels(); ++ch)
     {
@@ -157,22 +209,27 @@ void Slot::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playH
 
     {
         const juce::ScopedLock sl (plugin->getCallbackLock());
-        if (plugin->isSuspended())
-            return;
-        plugin->setPlayHead (playHead);
-        plugin->processBlock (block, midi);
+        if (! plugin->isSuspended())
+        {
+            plugin->setPlayHead (playHead);
+            plugin->processBlock (block, midi);
+        }
     }
 
+    bool valid = true;
     for (int ch = 0; ch < 2; ++ch)
         for (int i = 0; i < samples; ++i)
-            if (! std::isfinite (block.getSample (ch, i)))
-            {
-                skipped = true;
-                return;   // stereo enthält noch das Eingangssignal
-            }
+            valid = valid && std::isfinite (block.getSample (ch, i));
 
-    for (int ch = 0; ch < 2; ++ch)
-        stereo.copyFrom (ch, 0, block, ch, 0, samples);
+    if (valid)
+        for (int ch = 0; ch < 2; ++ch)
+            stereo.copyFrom (ch, 0, block, ch, 0, samples);
+    else
+    {
+        skipped = true;
+        bypass.cut();
+    }
+    bypass.mix (stereo, plugin->getLatencySamples(), bypassed || skipped);
 }
 
 float Slot::watch (const juce::AudioBuffer<float>& stereo, float before, float chainInput)
@@ -203,7 +260,7 @@ void Chain::prepare (double sampleRate, int blockSize)
     ready = true;
 }
 
-void Chain::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playHead)
+void Chain::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* playHead, const BypassFlags& bypassed)
 {
     if (! ready)
         return;
@@ -214,10 +271,10 @@ void Chain::process (juce::AudioBuffer<float>& stereo, juce::AudioPlayHead* play
                                        juce::jmin (maxBlock, stereo.getNumSamples() - start));
         input.push (part, rate);
         auto level = input.level;
-        for (auto& slot : slots)
+        for (size_t i = 0; i < slots.size(); ++i)
         {
-            slot->process (part, playHead);
-            level = slot->watch (part, level, input.level);
+            slots[i]->process (part, playHead, *bypassed[i] > 0.5f);
+            level = slots[i]->watch (part, level, input.level);
         }
     }
 }
@@ -226,7 +283,7 @@ int Chain::latency() const
 {
     int total = 0;
     for (const auto& slot : slots)
-        if (slot->plugin != nullptr && ! slot->skipped)
+        if (slot->plugin != nullptr)   // auch umgangene: sie verzögern weiter um ihre Latenz
             total += slot->plugin->getLatencySamples();
     return total;
 }

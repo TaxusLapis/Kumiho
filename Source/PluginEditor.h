@@ -9,12 +9,14 @@ class SlotButton final : public juce::Button
 public:
     explicit SlotButton (int indexToShow) : Button ({}), index (indexToShow) {}
     void show (const Slot*);   // nullptr = leerer Platz
+    void setBypassed (bool b) { bypassed = b; repaint(); }
 
 private:
     void paintButton (juce::Graphics&, bool highlighted, bool down) override;
 
     const int index;
     juce::String name, problem;
+    bool bypassed = false;
 };
 
 // Eine Wildheitsstufe. Die gewählte zeigt ihr wütendes Bild.
@@ -47,6 +49,14 @@ private:
 
     KumihoProcessor& processor;
     juce::OwnedArray<SlotButton> buttons;
+    juce::OwnedArray<juce::TextButton> bypassButtons, lockButtons;   // unter jedem Platz
+    juce::OwnedArray<juce::ParameterAttachment> bypassAttachments;
+    juce::TextButton totalBypass { "Alles umgehen" }, timer { "Timer" };
+    juce::AudioProcessorValueTreeState::ButtonAttachment totalAttachment, timerAttachment;
+    juce::Slider timerCount;
+    juce::ComboBox timerUnit, timerTarget;
+    juce::AudioProcessorValueTreeState::SliderAttachment countAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> unitAttachment, targetAttachment;
     juce::OwnedArray<StageButton> stages;
     juce::ParameterAttachment stageAttachment;
     juce::TextButton rollButton, parametersButton;

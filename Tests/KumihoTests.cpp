@@ -141,11 +141,47 @@ static void pickTest()
     juce::Random random (1);
     for (int run = 0; run < 2000; ++run)
     {
-        const auto pool = random.nextInt (6), n = 1 + random.nextInt (9), repeats = 1 + random.nextInt (3);
-        const auto picked = pickEffects (pool, n, repeats, random);
-        CHECK ((int) picked.size() == juce::jmin (n, pool * repeats));
-        for (int i = 0; i < pool; ++i)
-            CHECK (std::count (picked.begin(), picked.end(), i) <= repeats);
+        std::vector<int> used ((size_t) random.nextInt (6));
+        for (auto& u : used)
+            u = random.nextInt (3);
+        const auto n = 1 + random.nextInt (9), repeats = 1 + random.nextInt (3);
+        int available = 0;
+        for (auto u : used)
+            available += juce::jmax (0, repeats - u);
+        const auto picked = pickEffects (used, n, repeats, random);
+        CHECK ((int) picked.size() == juce::jmin (n, available));
+        for (int i = 0; i < (int) used.size(); ++i)
+        {
+            const auto count = (int) std::count (picked.begin(), picked.end(), i);
+            CHECK (count == 0 || used[(size_t) i] + count <= repeats);
+        }
+    }
+
+    using Layout = std::vector<int>;
+    CHECK (planLayout ({}, 3) == (Layout { -1, -1, -1 }));
+    CHECK (planLayout ({ unlocked, inPlace, unlocked }, 2) == (Layout { -1, 1, -1 }));
+    CHECK (planLayout ({ unlocked, unlocked, unlocked, inPlace }, 1) == (Layout { -1, 3 }));   // kürzere Kette: rückt auf
+    CHECK (planLayout ({ atEnd, unlocked, atStart }, 2) == (Layout { 2, -1, -1, 0 }));
+    CHECK (planLayout ({ inPlace, inPlace, atStart, unlocked }, 1) == (Layout { 2, 0, 1, -1 }));
+    for (int run = 0; run < 2000; ++run)   // jeder fixierte genau einmal, nie mehr, Reihenfolge bei „Ort“ gewahrt
+    {
+        std::vector<Lock> old ((size_t) random.nextInt (10));
+        for (auto& lock : old)
+            lock = (Lock) random.nextInt (4);
+        const auto fresh = random.nextInt (5);
+        const auto layout = planLayout (old, fresh);
+        CHECK (std::count (layout.begin(), layout.end(), -1) == fresh);
+        int previous = -1;
+        for (int i = 0; i < (int) old.size(); ++i)
+        {
+            const auto at = std::find (layout.begin(), layout.end(), i);
+            CHECK ((at != layout.end()) == (old[(size_t) i] != unlocked));
+            if (old[(size_t) i] == inPlace)
+            {
+                CHECK ((int) (at - layout.begin()) > previous);
+                previous = (int) (at - layout.begin());
+            }
+        }
     }
 }
 
@@ -235,7 +271,7 @@ static void protectionTest()
         feed (p, 600);
         pump (100);
         CHECK (slot.skipped && slot.problem == "stumm");
-        CHECK (close (feed (p, 1).back(), 1.0f));
+        CHECK (close (feed (p, 6).back(), 1.0f));   // nach 20 ms Überblendung
         p.getStateInformation (project);
 
         level (slot, "Stille")->setValue (0.0f);   // erneutes Würfeln gibt ihm eine neue Chance
@@ -244,7 +280,7 @@ static void protectionTest()
         pump (100);
         CHECK (! slot.skipped && slot.problem.isEmpty());
         feed (p, 2);
-        CHECK (std::abs (feed (p, 1).back() - level (slot)->getValue() * 2.0f) < 0.006f);
+        CHECK (std::abs (feed (p, 6).back() - level (slot)->getValue() * 2.0f) < 0.006f);
 
         // Von Hand stumm gestellt, lange nach dem Würfeln: bleibt so.
         feed (p, 48000 * 11 / 256);
@@ -261,7 +297,7 @@ static void protectionTest()
         p.rollParameters();
         feed (p, 2);
         pump (100);
-        CHECK (! slot.skipped && std::abs (feed (p, 1).back() - level (slot)->getValue() * 2.0f) < 0.006f);
+        CHECK (! slot.skipped && std::abs (feed (p, 6).back() - level (slot)->getValue() * 2.0f) < 0.006f);
     }
     {
         KumihoProcessor p (pool);   // Stufe, Markierung und Regler kommen aus dem Projekt, nichts wird neu gewürfelt
@@ -327,7 +363,7 @@ static void chainTest()
         for (auto v : feed (p, 5))
             CHECK (close (v, 1.0f));
         pump (100);
-        CHECK (p.slots()[0]->problem.isNotEmpty() && p.getLatencySamples() == 0);
+        CHECK (p.slots()[0]->problem.isNotEmpty() && p.getLatencySamples() == 32);   // Latenz bleibt, sonst verrutscht der Ton
 
         setParameter (p, "maxRepeats", 9.0f);
         size_t longest = 0;
@@ -394,6 +430,155 @@ static void chainTest()
         feed (p, 20);
         CHECK (close (feed (p, 1).back(), 0.5f));
     }
+    folder.deleteRecursively();
+}
+
+// Spielt eine ansteigende Rampe durch; so fällt jeder Zeitversatz und jeder Sprung auf.
+static void ramp (KumihoProcessor& p, int blocks, int& time, const std::function<void (float in, float out)>& check)
+{
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer midi;
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int i = 0; i < 256; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+                buffer.setSample (ch, i, (float) (time + i) * 1.0e-6f);
+        p.processBlock (buffer, midi);
+        for (int i = 0; i < 256; ++i)
+            check ((float) (time + i) * 1.0e-6f, buffer.getSample (1, i));
+        time += 256;
+    }
+}
+
+struct FakePlayHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setIsPlaying (playing);
+        info.setPpqPosition (quarters);
+        info.setTimeSignature (TimeSignature { 3, 4 });
+        return info;
+    }
+    bool playing = true;
+    double quarters = 0.0;
+};
+
+static void performanceTest()
+{
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("Kumiho Buehne", "");
+    PluginPool pool (folder.getChildFile ("pool.xml"), juce::FileSearchPath (TEST_PLUGIN_DIR), 2);
+    scan (pool);
+    KumihoProcessor p (pool);
+    p.prepareToPlay (48000.0, 256);
+    setParameter (p, "strength", 0.0f);
+    setParameter (p, "maxLength", 3.0f);
+    setParameter (p, "maxRepeats", 9.0f);
+    while (p.slots().size() != 3)
+        rollAndWait (p);
+    const auto on = [&] (const char* id) { return p.apvts.getRawParameterValue (id)->load() > 0.5f; };
+    const auto gain = [&] (int slot) { return level (*p.slots()[(size_t) slot])->getValue() * 2.0f; };
+    feed (p, 20);
+
+    // Bypass: gleitend, danach das Eingangssignal, verzögert um genau die Latenz.
+    level (*p.slots()[1])->setValue (0.25f);
+    int time = 0;
+    float previous = -1.0f;
+    const auto smooth = [&] (float, float out)
+    {
+        CHECK (previous < 0.0f || std::abs (out - previous) < 1.0e-4f);
+        previous = out;
+    };
+    const auto exact = [&] (float factor, float delay)
+    {
+        ramp (p, 2, time, [&] (float in, float out) { smooth (in, out); CHECK (std::abs (out - (in - delay) * factor) < 1.0e-6f); });
+    };
+    ramp (p, 2, time, [] (float, float) {});
+    exact (0.5f, 0.0f);   // die Testeffekte melden Latenz, verzögern aber nicht
+    setParameter (p, "bypass2", 1.0f);
+    ramp (p, 10, time, smooth);
+    exact (1.0f, 32.0e-6f);
+    setParameter (p, "bypass", 1.0f);
+    ramp (p, 10, time, smooth);
+    exact (1.0f, 96.0e-6f);
+    CHECK (p.getLatencySamples() == 96);   // drei Effekte zu je 32 Samples, auch umgangen
+    setParameter (p, "bypass", 0.0f);
+    setParameter (p, "bypass2", 0.0f);
+    ramp (p, 10, time, smooth);
+    exact (0.5f, 0.0f);
+
+    // Fixierung: Regler bleiben, der Bypass wandert mit.
+    level (*p.slots()[2])->setValue (0.4f);
+    feed (p, 2);
+    p.setLock (2, atStart);
+    setParameter (p, "bypass3", 1.0f);
+    setParameter (p, "strength", 100.0f);
+    rollAndWait (p);
+    CHECK (p.slots()[0]->lock == atStart && std::abs (gain (0) - 0.8f) < 0.001f);
+    CHECK (on ("bypass1") && ! on ("bypass3") && p.slots().size() >= 2 && p.slots().size() <= 3);
+    for (int i = 0; i < 5; ++i)
+    {
+        p.rollParameters();
+        setParameter (p, "stage", (float) (i % 3));   // auch ein Stufenwechsel lässt ihn in Ruhe
+        pump (50);
+        rollAndWait (p);
+        CHECK (p.slots()[0]->lock == atStart && std::abs (gain (0) - 0.8f) < 0.001f && on ("bypass1"));
+    }
+    setParameter (p, "stage", 0.0f);
+    pump (50);
+    for (int i = 0; i < (int) p.slots().size(); ++i)
+        p.setLock (i, inPlace);
+    setParameter (p, "maxLength", 1.0f);
+    const auto* before = p.slots()[0].get();
+    rollAndWait (p);   // alles fixiert: Hinweis statt neuer Kette
+    CHECK (p.slots()[0].get() == before && p.status().isNotEmpty());
+
+    juce::MemoryBlock project;
+    p.getStateInformation (project);
+    KumihoProcessor copy (pool);
+    copy.prepareToPlay (48000.0, 256);
+    copy.setStateInformation (project.getData(), (int) project.getSize());
+    CHECK (copy.slots().size() == p.slots().size() && copy.slots()[0]->lock == inPlace);
+    CHECK (copy.apvts.getRawParameterValue ("bypass1")->load() > 0.5f);
+
+    // Automation: jeder Wechsel auf „An“ würfelt einmal.
+    for (int i = 0; i < (int) p.slots().size(); ++i)
+        p.setLock (i, unlocked);
+    const auto changes = [&] (const std::function<void()>& action)
+    {
+        const auto* chain = p.slots()[0].get();
+        const auto value = gain (0);
+        action();
+        do pump (100); while (p.isLoading());
+        return p.slots()[0].get() != chain ? 2 : std::abs (gain (0) - value) > 1.0e-6f ? 1 : 0;   // neue Kette, neue Regler, nichts
+    };
+    CHECK (changes ([&] { setParameter (p, "roll", 1.0f); }) == 2);
+    CHECK (changes ([&] {}) == 0);
+    CHECK (changes ([&] { setParameter (p, "roll", 0.0f); }) == 0);
+    CHECK (changes ([&] { setParameter (p, "rollParameters", 1.0f); setParameter (p, "rollParameters", 0.0f); }) == 1);
+
+    // Timer in Takten: 3/4, alle zwei Takte, nur während der Wiedergabe, auch in einer Schleife von einem Takt.
+    FakePlayHead playHead;
+    p.setPlayHead (&playHead);
+    setParameter (p, "timer", 1.0f);
+    setParameter (p, "timerCount", 2.0f);
+    const auto play = [&] (double quarters) { playHead.quarters = quarters; feed (p, 1); };
+    CHECK (changes ([&] { play (0.0); play (2.9); play (3.1); }) == 0);
+    CHECK (changes ([&] { play (5.9); play (6.1); }) == 2);
+    CHECK (changes ([&] { play (8.0); play (6.0); play (8.0); play (6.0); }) == 2);
+    CHECK (changes ([&] { playHead.playing = false; play (9.5); play (13.0); play (16.0); }) == 0);
+    playHead.playing = true;
+    setParameter (p, "timerTarget", 1.0f);
+    CHECK (changes ([&] { play (0.0); play (3.0); play (6.0); }) == 1);
+
+    // Timer in Sekunden.
+    setParameter (p, "timerUnit", 1.0f);
+    setParameter (p, "timerCount", 1.0f);
+    CHECK (changes ([&] { pump (300); }) == 0);
+    CHECK (changes ([&] { pump (1000); }) == 1);
+    setParameter (p, "timer", 0.0f);
+    CHECK (changes ([&] { pump (1200); }) == 0);
+    p.setPlayHead (nullptr);
     folder.deleteRecursively();
 }
 
@@ -601,8 +786,16 @@ static void rollInstalled (PluginPool& pool, const juce::File& folder, int times
         std::cout << loading << " ms, Latenz " << p.getLatencySamples() << ", Spitze " << loudest << ": ";
         for (const auto& slot : p.slots())
             std::cout << slot->description.name << (slot->problem.isEmpty() ? "" : " (" + slot->problem + ")")
+                      << (slot->lock != unlocked ? " #" + juce::String ((int) slot->lock) : "")
                       << (slot->silenceRetries > 0 ? " [" + juce::String (slot->silenceRetries) + "x neu]" : "") << " > ";
         std::cout << p.status() << std::endl;
+
+        juce::Random random;   // zufällig fixieren und umgehen
+        for (int slot = 0; slot < KumihoProcessor::maxSlots; ++slot)
+        {
+            p.setLock (slot, random.nextInt (4) == 0 ? (Lock) (1 + random.nextInt (3)) : unlocked);
+            setParameter (p, ("bypass" + juce::String (slot + 1)).toRawUTF8(), random.nextInt (4) == 0 ? 1.0f : 0.0f);
+        }
     }
     stop = true;
     audio.join();
@@ -660,6 +853,7 @@ int main (int argc, char* argv[])
     valueTest();
     chainTest();
     protectionTest();
+    performanceTest();
     crashTest();
     std::cout << (failures == 0 ? "Alle Tests bestanden\n" : "Tests fehlgeschlagen\n");
     return failures == 0 ? 0 : 1;
